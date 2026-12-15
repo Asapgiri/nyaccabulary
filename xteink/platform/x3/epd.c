@@ -1,7 +1,9 @@
 #include <string.h>
+#include "edp.h"
 #include "pins.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
+#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -10,6 +12,129 @@
 
 static const char *TAG = "X3_EPD";
 static spi_device_handle_t epd_spi;
+
+// The UC8279d supports half-duplex reads on the display's SDA/MOSI wire.
+// The UC8253 does not return a stable MTP image, so classify it only when
+// two UC8279 reads return the same non-floating MTP data and idle FLG.
+static void epd_probe_reset(void) {
+    gpio_set_level(X3_PIN_EPD_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(2));
+    gpio_set_level(X3_PIN_EPD_RST, 0);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    gpio_set_level(X3_PIN_EPD_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(30));
+}
+
+static void epd_probe_write_byte(uint8_t value) {
+    for (int bit = 7; bit >= 0; --bit) {
+        gpio_set_level(X3_PIN_SCLK, 0);
+        gpio_set_level(X3_PIN_MOSI, (value >> bit) & 1);
+        esp_rom_delay_us(1);
+        gpio_set_level(X3_PIN_SCLK, 1);
+        esp_rom_delay_us(1);
+    }
+    gpio_set_level(X3_PIN_SCLK, 0);
+}
+
+static uint8_t epd_probe_read_byte(void) {
+    uint8_t value = 0;
+    for (int bit = 7; bit >= 0; --bit) {
+        gpio_set_level(X3_PIN_SCLK, 0);
+        esp_rom_delay_us(1);
+        value |= (uint8_t)(gpio_get_level(X3_PIN_MOSI) << bit);
+        gpio_set_level(X3_PIN_SCLK, 1);
+        esp_rom_delay_us(1);
+    }
+    gpio_set_level(X3_PIN_SCLK, 0);
+    return value;
+}
+
+static void epd_probe_read_register(uint8_t command, uint8_t *data,
+                                    size_t length, bool dummy_byte) {
+    gpio_set_level(X3_PIN_EPD_CS, 1);
+    gpio_set_level(X3_PIN_EPD_DC, 0);
+    gpio_set_level(X3_PIN_SCLK, 0);
+    gpio_set_direction(X3_PIN_MOSI, GPIO_MODE_OUTPUT);
+    gpio_set_level(X3_PIN_EPD_CS, 0);
+    epd_probe_write_byte(command);
+
+    gpio_set_level(X3_PIN_EPD_DC, 1);
+    gpio_set_direction(X3_PIN_MOSI, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(X3_PIN_MOSI, GPIO_PULLUP_ONLY);
+    if (dummy_byte) (void)epd_probe_read_byte();
+    for (size_t i = 0; i < length; ++i) {
+        data[i] = epd_probe_read_byte();
+    }
+
+    gpio_set_level(X3_PIN_EPD_CS, 1);
+    gpio_set_pull_mode(X3_PIN_MOSI, GPIO_FLOATING);
+    gpio_set_direction(X3_PIN_MOSI, GPIO_MODE_OUTPUT);
+}
+
+static void epd_probe_pass(uint8_t ver[5], uint8_t *flg, uint8_t mtp[64]) {
+    epd_probe_reset();
+    epd_probe_read_register(0x70, ver, 5, false);
+    epd_probe_read_register(0x71, flg, 1, false);
+    epd_probe_read_register(0xA2, mtp, 64, true);
+}
+
+x3_epd_controller_t x3_epd_probe_controller(void) {
+    const uint64_t output_pins = (1ULL << X3_PIN_EPD_CS) |
+                                 (1ULL << X3_PIN_EPD_DC) |
+                                 (1ULL << X3_PIN_EPD_RST) |
+                                 (1ULL << X3_PIN_SCLK) |
+                                 (1ULL << X3_PIN_MOSI) |
+                                 (1ULL << X3_PIN_SD_CS) |
+                                 (1ULL << X3_PIN_SD_PWR);
+    gpio_config_t output_config = {
+        .pin_bit_mask = output_pins,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&output_config));
+    ESP_ERROR_CHECK(gpio_set_direction(X3_PIN_EPD_BUSY, GPIO_MODE_INPUT));
+    gpio_set_level(X3_PIN_SD_PWR, 1);
+    gpio_set_level(X3_PIN_SD_CS, 1);
+    gpio_set_level(X3_PIN_EPD_CS, 1);
+    gpio_set_level(X3_PIN_EPD_DC, 1);
+    gpio_set_level(X3_PIN_SCLK, 0);
+    vTaskDelay(pdMS_TO_TICKS(20));
+
+    uint8_t ver_a[5], ver_b[5], flg_a, flg_b;
+    uint8_t mtp_a[64], mtp_b[64];
+    epd_probe_pass(ver_a, &flg_a, mtp_a);
+    epd_probe_pass(ver_b, &flg_b, mtp_b);
+
+    const bool mtp_repeatable = memcmp(mtp_a, mtp_b, sizeof(mtp_a)) == 0;
+    bool mtp_uniform_ff = true;
+    bool mtp_nonuniform = false;
+    for (size_t i = 0; i < sizeof(mtp_a); ++i) {
+        if (mtp_a[i] != 0xFF) mtp_uniform_ff = false;
+        if (mtp_a[i] != mtp_a[0]) mtp_nonuniform = true;
+    }
+
+    ESP_LOGI(TAG,
+             "Controller probe: VER=%02X %02X %02X %02X %02X, FLG=%02X, "
+             "MTP[00]=%02X MTP[1A..1D]=%02X %02X %02X %02X, "
+             "repeat=%d BUSY=%d",
+             ver_a[0], ver_a[1], ver_a[2], ver_a[3], ver_a[4], flg_a,
+             mtp_a[0], mtp_a[0x1A], mtp_a[0x1B], mtp_a[0x1C], mtp_a[0x1D],
+             mtp_repeatable, gpio_get_level(X3_PIN_EPD_BUSY));
+
+    if (mtp_repeatable && mtp_nonuniform && (flg_a & 0x01) && (flg_b & 0x01)) {
+        ESP_LOGW(TAG, "Detected UC8279-class controller; current refresh driver is UC8253-only");
+        return X3_EPD_CONTROLLER_UC8279;
+    }
+    if (mtp_repeatable && mtp_uniform_ff && gpio_get_level(X3_PIN_EPD_BUSY) == 1) {
+        ESP_LOGI(TAG, "No UC8279 signature; using UC8253-compatible path");
+        return X3_EPD_CONTROLLER_UC8253;
+    }
+
+    ESP_LOGW(TAG, "Controller probe inconclusive; check panel power, reset, BUSY, and SDA wiring");
+    return X3_EPD_CONTROLLER_UNKNOWN;
+}
 
 // LUT_VCOM (CMD 0x20) — 43 bytes at 0x3C5A652C (byte 0 = cmd 0x20)
 const uint8_t lut_vcom_full[] = {
@@ -71,14 +196,18 @@ const uint8_t lut_bb_full[] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
-static void epd_wait_busy(const char *step) {
-    int timeout = 500; // 5s max (BUSY_N: 0 = busy, 1 = idle)
-    while (gpio_get_level(X3_PIN_EPD_BUSY) == 0 && timeout-- > 0) {
+static bool epd_wait_busy(const char *step, uint32_t timeout_ms) {
+    const TickType_t started = xTaskGetTickCount();
+    const TickType_t timeout_ticks = pdMS_TO_TICKS(timeout_ms);
+    while (gpio_get_level(X3_PIN_EPD_BUSY) == 0) {
+        if ((xTaskGetTickCount() - started) >= timeout_ticks) {
+            ESP_LOGW(TAG, "BUSY timeout at [%s] after %u ms (GPIO 6 stayed LOW)",
+                     step, (unsigned)timeout_ms);
+            return false;
+        }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    if (timeout <= 0) {
-        ESP_LOGW(TAG, "BUSY timeout at [%s] (GPIO 6 stayed LOW)", step);
-    }
+    return true;
 }
 
 static void epd_send_cmd(uint8_t cmd) {
@@ -88,18 +217,16 @@ static void epd_send_cmd(uint8_t cmd) {
         .tx_buffer = &cmd,
     };
     spi_device_polling_transmit(epd_spi, &t);
-    gpio_set_level(X3_PIN_EPD_DC, 1);
 }
 
 static void epd_send_data(const uint8_t *data, size_t len) {
     if (len == 0) return;
-    gpio_set_level(X3_PIN_EPD_DC, 0);
+    gpio_set_level(X3_PIN_EPD_DC, 1);
     spi_transaction_t t = {
         .length = len * 8,
         .tx_buffer = data,
     };
     spi_device_polling_transmit(epd_spi, &t);
-    gpio_set_level(X3_PIN_EPD_DC, 1);
 }
 
 void x3_epd_init(void) {
@@ -128,18 +255,18 @@ void x3_epd_init(void) {
     vTaskDelay(pdMS_TO_TICKS(15));
     gpio_set_level(X3_PIN_EPD_RST, 1);
     vTaskDelay(pdMS_TO_TICKS(15));
-    epd_wait_busy("HW_RESET");
+    epd_wait_busy("HW_RESET", 5000);
 
     // 2. CMD 0x00 (PANEL_SETTING): [0x3F, 0x0A] -> Register LUTs, B/W mode
     uint8_t panel[] = { 0x3F, 0x0A };
     epd_send_cmd(0x00);
     epd_send_data(panel, sizeof(panel));
 
-    // 3. CMD 0x61 (RESOLUTION_SETTING): 792 (0x0318) x 600 (0x0258)
+    // The UC8253 configuration scans 600 gate rows on this 792x528 panel.
     uint8_t res[] = { 0x03, 0x18, 0x02, 0x58 };
     epd_send_cmd(0x61);
     epd_send_data(res, sizeof(res));
-    epd_wait_busy("CMD_RESOLUTION_SET");
+    epd_wait_busy("CMD_0x61", 5000);
 
     // 4. CMD 0x65: [0x00, 0x00, 0x00, 0x00]
     uint8_t cmd65[] = { 0x00, 0x00, 0x00, 0x00 };
@@ -186,49 +313,58 @@ void x3_epd_send_data(uint8_t* buffer, size_t size) {
     }
 }
 
-void x3_epd_draw_full(const uint8_t *fb) {
+bool x3_epd_draw_full(const uint8_t *fb) {
     const size_t total_bytes = (792 * 528) / 8; // 52,272 bytes
 
-    epd_wait_busy("");
+    if (!epd_wait_busy("BEFORE_REFRESH", 5000)) {
+        return false;
+    }
 
-    // 1. CMD 0x50 (VCOM_AND_DATA_INTERVAL): [0xA9, 0x07]
-    // uint8_t vdi[] = { 0xA9, 0x07 };
-    // epd_send_cmd(0x50);
-    // epd_send_data(vdi, sizeof(vdi));
+    // Full-refresh VCOM/data interval from the X3 stock sequence.
+    const uint8_t vdi[] = { 0xA9, 0x07 };
+    epd_send_cmd(0x50);
+    epd_send_data(vdi, sizeof(vdi));
 
-    // 4. Load X3 Full-Refresh LUTs (CMD 0x20 - 0x24)
-    epd_send_cmd(0x20); epd_send_data(lut_vcom_full, sizeof(lut_vcom_full));
-    epd_send_cmd(0x21); epd_send_data(lut_ww_full,   sizeof(lut_ww_full));
-    epd_send_cmd(0x22); epd_send_data(lut_bw_full,   sizeof(lut_bw_full));
-    epd_send_cmd(0x23); epd_send_data(lut_wb_full,   sizeof(lut_wb_full));
-    epd_send_cmd(0x24); epd_send_data(lut_bb_full,   sizeof(lut_bb_full));
+    // 4. Load X3 Full-Refresh LUTs (42 data bytes per register).
+    epd_send_cmd(0x20); epd_send_data(lut_vcom_full + 1, sizeof(lut_vcom_full) - 1);
+    epd_send_cmd(0x21); epd_send_data(lut_ww_full + 1,   sizeof(lut_ww_full) - 1);
+    epd_send_cmd(0x22); epd_send_data(lut_bw_full + 1,   sizeof(lut_bw_full) - 1);
+    epd_send_cmd(0x23); epd_send_data(lut_wb_full + 1,   sizeof(lut_wb_full) - 1);
+    epd_send_cmd(0x24); epd_send_data(lut_bb_full + 1,   sizeof(lut_bb_full) - 1);
 
-    // 3. Write "New" Data RAM (CMD 0x13) SECOND -> your framebuffer
-    epd_send_cmd(0x13);
-    x3_epd_send_data((uint8_t*)fb, total_bytes);
-
-    // 2. Write "Old" Data RAM (CMD 0x10) FIRST -> all 0x00
-    // Forces every pixel in New RAM to execute an active transition waveform
+    // Write the old plane first, then the new plane.
     uint8_t old_buf[1024];
-    memset(old_buf, 0xFF, sizeof(old_buf));
+    memset(old_buf, 0x00, sizeof(old_buf));
     epd_send_cmd(0x10);
     for (size_t offset = 0; offset < total_bytes; offset += sizeof(old_buf)) {
         size_t chunk = (total_bytes - offset > sizeof(old_buf)) ? sizeof(old_buf) : (total_bytes - offset);
         epd_send_data(old_buf, chunk);
     }
 
+    epd_send_cmd(0x13);
+    x3_epd_send_data((uint8_t*)fb, total_bytes);
+
     // 5. Power ON (CMD 0x04)
     epd_send_cmd(0x04);
-    epd_wait_busy("POWER_ON_0x04");
+    if (!epd_wait_busy("POWER_ON_0x04", 5000)) {
+        return false;
+    }
 
     // 6. Display Refresh (CMD 0x12)
     epd_send_cmd(0x12);
     vTaskDelay(pdMS_TO_TICKS(10));
-    epd_wait_busy("REFRESH_0x12");
+    // A full X3 refresh can take substantially longer than the power-on step.
+    if (!epd_wait_busy("REFRESH_0x12", 60000)) {
+        ESP_LOGE(TAG, "Refresh did not finish; leaving controller powered for diagnosis");
+        return false;
+    }
 
     // 7. Power OFF (CMD 0x02) so high-voltage booster isn't left idling
     epd_send_cmd(0x02);
-    epd_wait_busy("POWER_OFF_0x02");
+    if (!epd_wait_busy("POWER_OFF_0x02", 5000)) {
+        return false;
+    }
 
     ESP_LOGI(TAG, "Refresh complete, BUSY=%d", gpio_get_level(X3_PIN_EPD_BUSY));
+    return true;
 }

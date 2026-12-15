@@ -15,6 +15,11 @@
 static const char *TAG = "X3_APP";
 
 void init_board(void) {
+    x3_buttons_init(&X3_BUTTONS_DEV);
+
+    // Probe before spi_bus_initialize() claims SCLK/MOSI for the SPI peripheral.
+    x3_epd_probe_controller();
+
     // 1. Initialize shared SPI bus once
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = X3_PIN_MOSI,
@@ -26,18 +31,8 @@ void init_board(void) {
     };
     ESP_ERROR_CHECK(spi_bus_initialize(X3_SPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO));
 
-    x3_buttons_init(&X3_BUTTONS_DEV);
-
-    // FIXME: check if mounted later...
-    x3_sd_mount();
-
-    x3_epd_init();
-}
-
-void app_main(void) {
-    init_board();
-
-    // // 2. Init buttons & SD card
+    // // FIXME: check if mounted later...
+    // if (x3_sd_mount() == ESP_OK) {
     //     FILE *f = fopen("/sdcard/hello.txt", "w");
     //     if (f) {
     //         fprintf(f, "Hello from bare ESP-IDF on Xteink X3!\n");
@@ -46,18 +41,51 @@ void app_main(void) {
     //     }
     // }
 
+    x3_epd_init();
+}
+
+void screen_black(void) {
+    uint32_t fb_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
+    uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
+    for (uint32_t i = 0; i < fb_size; i++) {
+        fb[i] = 0x22;
+    }
+    x3_epd_draw_full(fb);
+    heap_caps_free(fb);
+}
+
+void screen_white(void) {
+    uint32_t fb_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
+    uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
+    for (uint32_t i = 0; i < fb_size; i++) {
+        fb[i] = 0xEE;
+    }
+    x3_epd_draw_full(fb);
+    heap_caps_free(fb);
+}
+
+void app_main(void) {
+    init_board();
+
     uint32_t fb_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
     uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
     if (fb) {
         for (uint32_t i = 0; i < fb_size; i++) {
-            fb[i] = i % 256;
+            fb[i] = 0;
         }
-        x3_epd_draw_full(fb);
+        const bool refreshed = x3_epd_draw_full(fb);
         heap_caps_free(fb);
-        ESP_LOGI(TAG, "Screen refresh complete");
+        if (refreshed) {
+            ESP_LOGI(TAG, "Screen refresh complete");
+        } else {
+            ESP_LOGE(TAG, "Screen refresh failed");
+        }
     } else {
         ESP_LOGE(TAG, "Failed to allocate framebuffer!");
     }
+
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_E] = screen_black;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_F] = screen_white;
 
     // 4. Poll buttons
     while (1) {
