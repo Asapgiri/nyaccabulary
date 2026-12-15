@@ -1,4 +1,5 @@
-#pragma once
+#ifndef X3_PINOUT
+#define X3_PINOUT
 
 // Shared SPI Bus (SPI2_HOST)
 #define X3_SPI_HOST      SPI2_HOST
@@ -22,3 +23,5 @@
 #define X3_ADC_CH_BTN1   ADC_CHANNEL_1  // GPIO 1 (4-button ladder)
 #define X3_ADC_CH_BTN2   ADC_CHANNEL_2  // GPIO 2 (2-button ladder)
 #define X3_PIN_BTN_PWR   3              // Digital power/wake button
+
+#endif

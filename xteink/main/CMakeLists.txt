@@ -7,6 +7,7 @@ idf_component_register(
         "../platform/${PLATFORM}/buttons.c"
         "../platform/${PLATFORM}/sd.c"
         "../platform/${PLATFORM}/epd.c"
+        "../platform/${PLATFORM}/devices.c"
     INCLUDE_DIRS
         "."
         "../platform/${PLATFORM}"
