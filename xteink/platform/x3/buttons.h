@@ -23,6 +23,6 @@ struct x3_buttons_dev {
 };
 
 void x3_buttons_init(struct x3_buttons_dev* dev);
-uint32_t x3_buttons_read(struct x3_buttons_dev* dev);
+int x3_buttons_read(struct x3_buttons_dev* dev);
 
 #endif

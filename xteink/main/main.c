@@ -44,24 +44,38 @@ void init_board(void) {
     x3_epd_init();
 }
 
-void screen_black(void) {
+void update_screen_color(uint8_t color) {
     uint32_t fb_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
     uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
     for (uint32_t i = 0; i < fb_size; i++) {
-        fb[i] = 0x22;
+        fb[i] = color;
     }
     x3_epd_draw_full(fb);
     heap_caps_free(fb);
 }
 
+void screen_black(void) {
+    update_screen_color(0x00);
+}
+
+void screen_black0(void) {
+    update_screen_color(0x40);
+}
+
+void screen_black1(void) {
+    update_screen_color(0x80);
+}
+
+void screen_black2(void) {
+    update_screen_color(0xA0);
+}
+
+void screen_black3(void) {
+    update_screen_color(0xB0);
+}
+
 void screen_white(void) {
-    uint32_t fb_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
-    uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
-    for (uint32_t i = 0; i < fb_size; i++) {
-        fb[i] = 0xEE;
-    }
-    x3_epd_draw_full(fb);
-    heap_caps_free(fb);
+    update_screen_color(0xFF);
 }
 
 void app_main(void) {
@@ -84,6 +98,10 @@ void app_main(void) {
         ESP_LOGE(TAG, "Failed to allocate framebuffer!");
     }
 
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_A] = screen_black0;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_B] = screen_black1;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_C] = screen_black2;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_D] = screen_black3;
     X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_E] = screen_black;
     X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_F] = screen_white;
 

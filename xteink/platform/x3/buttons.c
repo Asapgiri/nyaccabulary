@@ -24,7 +24,7 @@ void x3_buttons_init(struct x3_buttons_dev* dev) {
     ESP_ERROR_CHECK(adc_oneshot_config_channel(dev->adc_handle, X3_ADC_CH_BTN2, &chan_cfg));
 }
 
-uint32_t x3_buttons_read(struct x3_buttons_dev* dev) {
+int x3_buttons_read(struct x3_buttons_dev* dev) {
     if (gpio_get_level(X3_PIN_BTN_PWR) == 0) {
         return X3_DRV_BTN_POWER;
     }
@@ -35,15 +35,15 @@ uint32_t x3_buttons_read(struct x3_buttons_dev* dev) {
     dev->gpio1 = v1;
     dev->gpio2 = v2;
 
-    uint32_t ret = X3_DRV_BTN_NONE;
+    int ret = X3_DRV_BTN_NONE;
     // Thresholds derived from X3 firmware reverse-engineering
-    if (v1 < 1194) ret = X3_DRV_BTN_A;
-    if (v1 < 2408) ret = X3_DRV_BTN_B;
-    if (v1 < 3260) ret = X3_DRV_BTN_C;
-    if (v1 < 3999) ret = X3_DRV_BTN_D;
+    if      (v1 < 1194) ret = X3_DRV_BTN_A;
+    else if (v1 < 2408) ret = X3_DRV_BTN_B;
+    else if (v1 < 3260) ret = X3_DRV_BTN_C;
+    else if (v1 < 3999) ret = X3_DRV_BTN_D;
 
-    if (v2 < 1945) ret = X3_DRV_BTN_E;
-    if (v2 < 2584) ret = X3_DRV_BTN_F;
+    if      (v2 < 1945) ret = X3_DRV_BTN_E;
+    else if (v2 < 2584) ret = X3_DRV_BTN_F;
 
     if (ret && NULL != dev->callbacks[ret]) {
         dev->callbacks[ret]();
