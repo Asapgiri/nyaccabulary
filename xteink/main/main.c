@@ -54,6 +54,48 @@ void update_screen_color(uint8_t color) {
     heap_caps_free(fb);
 }
 
+void screen_box_write(uint8_t color, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+    uint8_t* fb = malloc(width * width);
+    memset(fb, color, width * width);
+
+    x3_epd_write_partial(fb, x, y, width, height);
+    x3_epd_refresh_partial();
+
+    free(fb);
+}
+
+void screen_box_left_white(void) {
+    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
+    uint32_t x = 10;
+    uint32_t y = 10;
+
+    screen_box_write(0xFF, x, y, width, width);
+}
+
+void screen_box_right_white(void) {
+    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
+    uint32_t x = (X3_EPD_WIDTH / 2) + 5;
+    uint32_t y = 10;
+
+    screen_box_write(0xFF, x, y, width, width);
+}
+
+void screen_box_left_black(void) {
+    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
+    uint32_t x = 10;
+    uint32_t y = 10;
+
+    screen_box_write(0x00, x, y, width, width);
+}
+
+void screen_box_right_black(void) {
+    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
+    uint32_t x = (X3_EPD_WIDTH / 2) + 5;
+    uint32_t y = 10;
+
+    screen_box_write(0x00, x, y, width, width);
+}
+
 void screen_black(void) {
     update_screen_color(0x00);
 }
@@ -81,10 +123,10 @@ void app_main(void) {
     // This panel is currently driven as 1-bpp; intermediate byte values
     // create visible stripes rather than gray. Map all black-test buttons to
     // a solid black frame.
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_A] = screen_white;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_B] = screen_black;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_C] = screen_white;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_D] = screen_black;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_A] = screen_box_right_white;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_B] = screen_box_right_black;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_C] = screen_box_left_white;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_D] = screen_box_left_black;
     X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_E] = screen_white;
     X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_F] = screen_black;
 

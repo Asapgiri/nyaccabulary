@@ -11,6 +11,9 @@
 
 // UC8253
 
+#define TOTAL_BYTES         ((792 * 528) / 8) // 52,272 bytes
+#define SEND_BUFFER_SIZE    1024
+
 static const char *TAG = "X3_EPD";
 static spi_device_handle_t epd_spi;
 
@@ -176,6 +179,8 @@ static void epd_send_data(const uint8_t *data, size_t len) {
 }
 
 void x3_epd_init(void) {
+    // FIXME: Move full hardware reset here, instead of probing.
+
     // Keep SD CS deselected (HIGH) and peripheral power rail ON (HIGH)
     gpio_set_direction(X3_PIN_SD_CS, GPIO_MODE_OUTPUT);
     gpio_set_level(X3_PIN_SD_CS, 1);
@@ -253,9 +258,6 @@ void x3_epd_init(void) {
 }
 
 void x3_epd_write_screen_buffer(const uint8_t* fb) {
-#define TOTAL_BYTES         ((792 * 528) / 8) // 52,272 bytes
-#define SEND_BUFFER_SIZE    1024
-
     uint32_t chunk_size = SEND_BUFFER_SIZE;
     uint32_t offset;
     uint8_t old_buf[SEND_BUFFER_SIZE];
@@ -317,4 +319,87 @@ void x3_epd_write_image(const uint8_t *fb) {
     epd_wait_busy("POWER_OFF_0x02", 5000);
 
     ESP_LOGI(TAG, "Refresh complete, BUSY=%d", gpio_get_level(X3_PIN_EPD_BUSY));
+}
+
+void x3_epd_write_partial(const uint8_t *fb, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+    uint32_t size = width * height;
+    uint32_t offset;
+    uint32_t chunk_size = SEND_BUFFER_SIZE;
+    uint8_t partial_coordinates[9]; // buffer size is exactly 9 bytes with 4x, 4y, const.
+
+    uint16_t x_start;
+    uint16_t x_end;
+    uint16_t y_start;
+    uint16_t y_end;
+
+    // Enter partial mode
+    epd_send_cmd(0x91);
+
+    // Set window coordinates
+    x_start = x & 0xFFF8;
+    x_end = (x + width - 1) | 0x07;
+    y_start = y;
+    y_end = y + height - 1;
+
+    partial_coordinates[0] = UINT16_GET_HI_8_BITS(x_start);
+    partial_coordinates[1] = UINT16_GET_LO_8_BITS(x_start);
+    partial_coordinates[2] = UINT16_GET_HI_8_BITS(x_end);
+    partial_coordinates[3] = UINT16_GET_LO_8_BITS(x_end);
+    partial_coordinates[4] = UINT16_GET_HI_8_BITS(y_start);
+    partial_coordinates[5] = UINT16_GET_LO_8_BITS(y_start);
+    partial_coordinates[6] = UINT16_GET_HI_8_BITS(y_end);
+    partial_coordinates[7] = UINT16_GET_LO_8_BITS(y_end);
+    partial_coordinates[8] = 0x01;  // Set partial mode
+
+    epd_send_cmd(0x90);
+    epd_send_data(partial_coordinates, sizeof(partial_coordinates));
+
+    // Send data
+    epd_send_cmd(0x13);
+    for (offset = 0; offset < size; offset += SEND_BUFFER_SIZE) {
+        // Set the buffer size, if the end is smaller
+        if ((TOTAL_BYTES - offset) < SEND_BUFFER_SIZE) {
+            chunk_size = TOTAL_BYTES - offset;
+        }
+        epd_send_data(fb + offset, chunk_size);
+    }
+
+    // Exit partial mode
+    epd_send_cmd(0x92);
+}
+
+void x3_epd_refresh_full(void) {
+    const uint8_t vdi[] = { 0xA9, 0x07 };
+    epd_send_cmd(0x50);
+    epd_send_data(vdi, sizeof(vdi));
+
+    x3_epd_send_lut_full(&epd_spi);
+
+    epd_send_cmd(0x04);
+    epd_wait_busy("POWER_ON_0x04", 5000);
+
+    epd_send_cmd(0x12);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    epd_wait_busy("REFRESH_0x12", 60000);
+}
+
+void x3_epd_refresh_partial(void) {
+    const uint8_t vdi[] = { 0x29, 0x07 };
+    epd_send_cmd(0x50);
+    epd_send_data(vdi, sizeof(vdi));
+
+    x3_epd_send_lut_partial(&epd_spi);
+
+    epd_send_cmd(0x04);
+    epd_wait_busy("POWER_ON_0x04", 5000);
+
+    epd_send_cmd(0x12);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    epd_wait_busy("REFRESH_0x12", 60000);
+}
+
+void x3_epd_hybernate(void) {
+    const uint8_t vdi[] = { 0xA5 };
+    epd_send_cmd(0x07);
+    epd_send_data(vdi, sizeof(vdi));
 }
