@@ -4,6 +4,8 @@ set(PLATFORM "x3")
 idf_component_register(
     SRCS
         "main.c"
+        "display_handler.c"
+        "image.c"
         "../platform/${PLATFORM}/buttons.c"
         "../platform/${PLATFORM}/sd.c"
         "../platform/${PLATFORM}/epd.c"

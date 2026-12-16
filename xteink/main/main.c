@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "display_handler.h"
 #include "driver/spi_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -11,8 +12,20 @@
 #include "buttons.h"
 #include "sd.h"
 #include "epd.h"
+#include "display_handler.h"
 
 static const char *TAG = "X3_APP";
+
+#define LENA_W_H 512
+extern const unsigned char epd_bitmap_lena_black_white[];
+
+#define HELLO_BUF_W 240  // 30 bytes per row (8-pixel aligned)
+#define HELLO_BUF_H 50
+extern const uint8_t hello_world_buf[1500];
+
+#define SMILEY_W 48  // 6 bytes per row (8-pixel aligned)
+#define SMILEY_H 48
+extern const uint8_t smiley_buf[288];
 
 void init_board(void) {
     x3_buttons_init(&X3_BUTTONS_DEV);
@@ -41,73 +54,57 @@ void init_board(void) {
     //     }
     // }
 
-    x3_epd_init();
-}
-
-void update_screen_color(uint8_t color) {
-    uint32_t fb_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
-    uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
-    for (uint32_t i = 0; i < fb_size; i++) {
-        fb[i] = color;
-    }
-    x3_epd_write_image(fb);
-    heap_caps_free(fb);
-}
-
-void screen_box_write(uint8_t color, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
-    uint8_t* fb = malloc(width * width);
-    memset(fb, color, width * width);
-
-    x3_epd_write_partial(fb, x, y, width, height);
-    x3_epd_refresh_partial();
-
-    free(fb);
 }
 
 void screen_box_left_white(void) {
-    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
+    uint32_t width = (display_get_width() / 2) - 15;
     uint32_t x = 10;
     uint32_t y = 10;
 
-    screen_box_write(0xFF, x, y, width, width);
+    display_box(0xFF, x, y, width, width);
 }
 
 void screen_box_right_white(void) {
-    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
-    uint32_t x = (X3_EPD_WIDTH / 2) + 5;
-    uint32_t y = 10;
+    uint32_t width = (display_get_width() / 2) - 15;
+    uint32_t x = 10;
+    uint32_t y = (display_get_width() / 2) + 5;
 
-    screen_box_write(0xFF, x, y, width, width);
+    display_box(0xFF, x, y, width, width);
+    display_buffer(smiley_buf, x, y, SMILEY_W, SMILEY_H);
 }
 
 void screen_box_left_black(void) {
-    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
+    uint32_t width = (display_get_width() / 2) - 15;
     uint32_t x = 10;
     uint32_t y = 10;
 
-    screen_box_write(0x00, x, y, width, width);
+    display_box(0x00, x, y, width, width);
+    display_box(0x81, x + width + 0x10, y, width / 4, width / 2);
+    // display_buffer(epd_bitmap_lena_black_white, x, y, LENA_W_H, LENA_W_H);
 }
 
 void screen_box_right_black(void) {
-    uint32_t width = (X3_EPD_WIDTH / 2) - 15;
-    uint32_t x = (X3_EPD_WIDTH / 2) + 5;
-    uint32_t y = 10;
+    uint32_t width = (display_get_width() / 2) - 15;
+    uint32_t x = 10;
+    uint32_t y = (display_get_width() / 2) + 5;
 
-    screen_box_write(0x00, x, y, width, width);
+    display_box(0x00, x, y, width, width);
 }
 
 void screen_black(void) {
-    update_screen_color(0x00);
+    display_color(0x00);
 }
 
 void screen_white(void) {
-    update_screen_color(0xFF);
+    display_color(0xFF);
 }
 
 void app_main(void) {
     init_board();
+    // FIXME: display orientation should be settable
+    display_init(DISPLAY_ORIENTATION_DEFAULT);
 
-    uint32_t fb_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
+    uint32_t fb_size = display_get_max_buffer_size() / 8; // 52,272 bytes
     uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
     if (fb) {
         for (uint32_t i = 0; i < fb_size; i++) {
