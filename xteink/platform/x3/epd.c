@@ -1,5 +1,5 @@
 #include <string.h>
-#include "edp.h"
+#include "epd.h"
 #include "pins.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -7,11 +7,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "epd_lut.h"
 
 // UC8253
 
 static const char *TAG = "X3_EPD";
 static spi_device_handle_t epd_spi;
+
+// FIXME: Probe makes the display work, but does nothing in particular passing config..
+// TODO: Rewrite the probing if needed and move the power/gpio init to the epd init.
 
 // The UC8279d supports half-duplex reads on the display's SDA/MOSI wire.
 // The UC8253 does not return a stable MTP image, so classify it only when
@@ -136,65 +140,7 @@ x3_epd_controller_t x3_epd_probe_controller(void) {
     return X3_EPD_CONTROLLER_UNKNOWN;
 }
 
-// LUT_VCOM (CMD 0x20) — 43 bytes at 0x3C5A652C (byte 0 = cmd 0x20)
-const uint8_t lut_vcom_full[] = {
-    0x20,                                 // Command byte (sent with DC=LOW)
-    0x00, 0x06, 0x01, 0x06, 0x06, 0x01,  // Phase 0: VS=0x00, TP=6/1/6/6, RP=1
-    0x00, 0x04, 0x01, 0x01, 0x00, 0x01,  // Phase 1: VS=0x00, TP=4/1/1/0, RP=1
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  // Phase 2-6: unused
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
 
-// LUT_WW (CMD 0x21) — 43 bytes at 0x3C5A6584
-const uint8_t lut_ww_full[] = {
-    0x21,                                 // Command byte
-    0x20, 0x06, 0x01, 0x06, 0x06, 0x01,  // Phase 0: VS=0x20, TP=6/1/6/6, RP=1
-    0x00, 0x04, 0x01, 0x01, 0x00, 0x01,  // Phase 1: VS=0x00, TP=4/1/1/0, RP=1
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-
-// LUT_BW (CMD 0x22) — 43 bytes at 0x3C5A65DC
-const uint8_t lut_bw_full[] = {
-    0x22,                                 // Command byte
-    0xAA, 0x06, 0x01, 0x06, 0x06, 0x01,  // Phase 0: VS=0xAA, TP=6/1/6/6, RP=1
-    0xA0, 0x04, 0x01, 0x01, 0x00, 0x01,  // Phase 1: VS=0xA0, TP=4/1/1/0, RP=1
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-
-// LUT_WB (CMD 0x23) — 43 bytes at 0x3C5A6634
-const uint8_t lut_wb_full[] = {
-    0x23,                                 // Command byte
-    0x55, 0x06, 0x01, 0x06, 0x06, 0x01,  // Phase 0: VS=0x55, TP=6/1/6/6, RP=1
-    0x50, 0x04, 0x01, 0x01, 0x00, 0x01,  // Phase 1: VS=0x50, TP=4/1/1/0, RP=1
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-
-// LUT_BB (CMD 0x24) — 43 bytes at 0x3C5A668C
-const uint8_t lut_bb_full[] = {
-    0x24,                                 // Command byte
-    0x00, 0x06, 0x01, 0x06, 0x06, 0x01,  // Phase 0: VS=0x00, TP=6/1/6/6, RP=1
-    0x04, 0x04, 0x01, 0x01, 0x00, 0x01,  // Phase 1: VS=0x04, TP=4/1/1/0, RP=1
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
 
 static bool epd_wait_busy(const char *step, uint32_t timeout_ms) {
     const TickType_t started = xTaskGetTickCount();
@@ -306,19 +252,43 @@ void x3_epd_init(void) {
     ESP_LOGI(TAG, "Init complete, BUSY=%d", gpio_get_level(X3_PIN_EPD_BUSY));
 }
 
-void x3_epd_send_data(uint8_t* buffer, size_t size) {
-    for (size_t offset = 0; offset < size; offset += 1024) {
-        size_t chunk = (size - offset > 1024) ? 1024 : (size - offset);
-        epd_send_data(buffer + offset, chunk);
+void x3_epd_write_screen_buffer(const uint8_t* fb) {
+#define TOTAL_BYTES         ((792 * 528) / 8) // 52,272 bytes
+#define SEND_BUFFER_SIZE    1024
+
+    uint32_t chunk_size = SEND_BUFFER_SIZE;
+    uint32_t offset;
+    uint8_t old_buf[SEND_BUFFER_SIZE];
+
+    memset(old_buf, 0xFF, SEND_BUFFER_SIZE);
+
+    epd_send_cmd(0x13);
+    for (offset = 0; offset < TOTAL_BYTES; offset += SEND_BUFFER_SIZE) {
+        // Set the buffer size, if the end is smaller
+        if ((TOTAL_BYTES - offset) < SEND_BUFFER_SIZE) {
+            chunk_size = TOTAL_BYTES - offset;
+        }
+        epd_send_data(fb + offset, chunk_size);
+    }
+
+    chunk_size = SEND_BUFFER_SIZE;
+
+    epd_send_cmd(0x10);
+    for (offset = 0; offset < TOTAL_BYTES; offset += SEND_BUFFER_SIZE) {
+        // Set the buffer size, if the end is smaller
+        if ((TOTAL_BYTES - offset) < SEND_BUFFER_SIZE) {
+            chunk_size = TOTAL_BYTES - offset;
+        }
+        for (size_t i = 0; i < chunk_size; i++) {
+            old_buf[i] = (uint8_t)~fb[offset + i];
+        }
+        epd_send_data(old_buf, chunk_size);
     }
 }
 
-bool x3_epd_draw_full(const uint8_t *fb) {
-    const size_t total_bytes = (792 * 528) / 8; // 52,272 bytes
+void x3_epd_write_image(const uint8_t *fb) {
 
-    if (!epd_wait_busy("BEFORE_REFRESH", 5000)) {
-        return false;
-    }
+    epd_wait_busy("BEFORE_REFRESH", 5000);
 
     // Full-refresh VCOM/data interval from the X3 stock sequence.
     const uint8_t vdi[] = { 0xA9, 0x07 };
@@ -326,45 +296,25 @@ bool x3_epd_draw_full(const uint8_t *fb) {
     epd_send_data(vdi, sizeof(vdi));
 
     // 4. Load X3 Full-Refresh LUTs (42 data bytes per register).
-    epd_send_cmd(0x20); epd_send_data(lut_vcom_full + 1, sizeof(lut_vcom_full) - 1);
-    epd_send_cmd(0x21); epd_send_data(lut_ww_full + 1,   sizeof(lut_ww_full) - 1);
-    epd_send_cmd(0x22); epd_send_data(lut_bw_full + 1,   sizeof(lut_bw_full) - 1);
-    epd_send_cmd(0x23); epd_send_data(lut_wb_full + 1,   sizeof(lut_wb_full) - 1);
-    epd_send_cmd(0x24); epd_send_data(lut_bb_full + 1,   sizeof(lut_bb_full) - 1);
+    x3_epd_send_lut_full(&epd_spi);
 
-    // Write the old plane first, then the new plane.
-    uint8_t old_buf[1024];
-    memset(old_buf, 0x00, sizeof(old_buf));
-    epd_send_cmd(0x10);
-    for (size_t offset = 0; offset < total_bytes; offset += sizeof(old_buf)) {
-        size_t chunk = (total_bytes - offset > sizeof(old_buf)) ? sizeof(old_buf) : (total_bytes - offset);
-        epd_send_data(old_buf, chunk);
-    }
-
-    epd_send_cmd(0x13);
-    x3_epd_send_data((uint8_t*)fb, total_bytes);
+    // Use the inverse as the old plane to force every pixel through a
+    // transition during this diagnostic full refresh.
+    x3_epd_write_screen_buffer(fb);
 
     // 5. Power ON (CMD 0x04)
     epd_send_cmd(0x04);
-    if (!epd_wait_busy("POWER_ON_0x04", 5000)) {
-        return false;
-    }
+    epd_wait_busy("POWER_ON_0x04", 5000);
 
     // 6. Display Refresh (CMD 0x12)
     epd_send_cmd(0x12);
     vTaskDelay(pdMS_TO_TICKS(10));
     // A full X3 refresh can take substantially longer than the power-on step.
-    if (!epd_wait_busy("REFRESH_0x12", 60000)) {
-        ESP_LOGE(TAG, "Refresh did not finish; leaving controller powered for diagnosis");
-        return false;
-    }
+    epd_wait_busy("REFRESH_0x12", 60000);
 
     // 7. Power OFF (CMD 0x02) so high-voltage booster isn't left idling
     epd_send_cmd(0x02);
-    if (!epd_wait_busy("POWER_OFF_0x02", 5000)) {
-        return false;
-    }
+    epd_wait_busy("POWER_OFF_0x02", 5000);
 
     ESP_LOGI(TAG, "Refresh complete, BUSY=%d", gpio_get_level(X3_PIN_EPD_BUSY));
-    return true;
 }

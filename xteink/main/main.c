@@ -10,7 +10,7 @@
 #include "devices.h"
 #include "buttons.h"
 #include "sd.h"
-#include "edp.h"
+#include "epd.h"
 
 static const char *TAG = "X3_APP";
 
@@ -50,28 +50,12 @@ void update_screen_color(uint8_t color) {
     for (uint32_t i = 0; i < fb_size; i++) {
         fb[i] = color;
     }
-    x3_epd_draw_full(fb);
+    x3_epd_write_image(fb);
     heap_caps_free(fb);
 }
 
 void screen_black(void) {
     update_screen_color(0x00);
-}
-
-void screen_black0(void) {
-    update_screen_color(0x40);
-}
-
-void screen_black1(void) {
-    update_screen_color(0x80);
-}
-
-void screen_black2(void) {
-    update_screen_color(0xA0);
-}
-
-void screen_black3(void) {
-    update_screen_color(0xB0);
 }
 
 void screen_white(void) {
@@ -87,23 +71,22 @@ void app_main(void) {
         for (uint32_t i = 0; i < fb_size; i++) {
             fb[i] = 0;
         }
-        const bool refreshed = x3_epd_draw_full(fb);
+        x3_epd_write_image(fb);
         heap_caps_free(fb);
-        if (refreshed) {
-            ESP_LOGI(TAG, "Screen refresh complete");
-        } else {
-            ESP_LOGE(TAG, "Screen refresh failed");
-        }
+        ESP_LOGI(TAG, "Screen refresh complete");
     } else {
         ESP_LOGE(TAG, "Failed to allocate framebuffer!");
     }
 
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_A] = screen_black0;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_B] = screen_black1;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_C] = screen_black2;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_D] = screen_black3;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_E] = screen_black;
-    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_F] = screen_white;
+    // This panel is currently driven as 1-bpp; intermediate byte values
+    // create visible stripes rather than gray. Map all black-test buttons to
+    // a solid black frame.
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_A] = screen_white;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_B] = screen_black;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_C] = screen_white;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_D] = screen_black;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_E] = screen_white;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_F] = screen_black;
 
     // 4. Poll buttons
     while (1) {

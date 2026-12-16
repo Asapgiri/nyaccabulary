@@ -25,29 +25,32 @@ void x3_buttons_init(struct x3_buttons_dev* dev) {
 }
 
 int x3_buttons_read(struct x3_buttons_dev* dev) {
+    int ret = X3_DRV_BTN_NONE;
     if (gpio_get_level(X3_PIN_BTN_PWR) == 0) {
-        return X3_DRV_BTN_POWER;
+        ret = X3_DRV_BTN_POWER;
+    } else {
+        int v1 = 4095, v2 = 4095;
+        adc_oneshot_read(dev->adc_handle, X3_ADC_CH_BTN1, &v1);
+        adc_oneshot_read(dev->adc_handle, X3_ADC_CH_BTN2, &v2);
+        dev->gpio1 = v1;
+        dev->gpio2 = v2;
+
+        // Thresholds derived from X3 firmware reverse-engineering
+        if      (v1 < 1194) ret = X3_DRV_BTN_A;
+        else if (v1 < 2408) ret = X3_DRV_BTN_B;
+        else if (v1 < 3260) ret = X3_DRV_BTN_C;
+        else if (v1 < 3999) ret = X3_DRV_BTN_D;
+
+        if      (v2 < 1945) ret = X3_DRV_BTN_E;
+        else if (v2 < 2584) ret = X3_DRV_BTN_F;
     }
 
-    int v1 = 4095, v2 = 4095;
-    adc_oneshot_read(dev->adc_handle, X3_ADC_CH_BTN1, &v1);
-    adc_oneshot_read(dev->adc_handle, X3_ADC_CH_BTN2, &v2);
-    dev->gpio1 = v1;
-    dev->gpio2 = v2;
-
-    int ret = X3_DRV_BTN_NONE;
-    // Thresholds derived from X3 firmware reverse-engineering
-    if      (v1 < 1194) ret = X3_DRV_BTN_A;
-    else if (v1 < 2408) ret = X3_DRV_BTN_B;
-    else if (v1 < 3260) ret = X3_DRV_BTN_C;
-    else if (v1 < 3999) ret = X3_DRV_BTN_D;
-
-    if      (v2 < 1945) ret = X3_DRV_BTN_E;
-    else if (v2 < 2584) ret = X3_DRV_BTN_F;
-
-    if (ret && NULL != dev->callbacks[ret]) {
+    // Fire callbacks on press edges, not every 100 ms while held.
+    if (ret != dev->last_button && ret != X3_DRV_BTN_NONE &&
+        dev->callbacks[ret] != NULL) {
         dev->callbacks[ret]();
     }
+    dev->last_button = ret;
 
     return ret;
 }

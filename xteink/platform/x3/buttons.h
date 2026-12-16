@@ -19,6 +19,7 @@ struct x3_buttons_dev {
     adc_oneshot_unit_handle_t   adc_handle;
     uint32_t                    gpio1;
     uint32_t                    gpio2;
+    int                         last_button;
     x3_btn_callback             callbacks[8];
 };
 
