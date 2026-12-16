@@ -17,8 +17,8 @@ static const char *TAG = "X3_APP";
 void init_board(void) {
     x3_buttons_init(&X3_BUTTONS_DEV);
 
-    // Probe before spi_bus_initialize() claims SCLK/MOSI for the SPI peripheral.
-    x3_epd_probe_controller();
+    // Set panel pins and rail before the SPI driver claims SCLK/MOSI.
+    x3_epd_prepare();
 
     // 1. Initialize shared SPI bus once
     spi_bus_config_t bus_cfg = {

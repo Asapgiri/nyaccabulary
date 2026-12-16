@@ -13,7 +13,7 @@ typedef enum {
     X3_EPD_CONTROLLER_UC8279,
 } x3_epd_controller_t;
 
-x3_epd_controller_t x3_epd_probe_controller(void);
+void x3_epd_prepare(void);
 
 void x3_epd_init(void);
 
