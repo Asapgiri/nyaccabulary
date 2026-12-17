@@ -16,9 +16,6 @@
 
 static const char *TAG = "X3_APP";
 
-#define LENA_W_H 512
-extern const unsigned char epd_bitmap_lena_black_white[];
-
 #define HELLO_BUF_W 240  // 30 bytes per row (8-pixel aligned)
 #define HELLO_BUF_H 50
 extern const uint8_t hello_world_buf[1500];
@@ -62,6 +59,7 @@ void screen_box_left_white(void) {
     uint32_t y = 10;
 
     display_box(0xFF, x, y, width, width);
+    display_refresh();
 }
 
 void screen_box_right_white(void) {
@@ -71,6 +69,8 @@ void screen_box_right_white(void) {
 
     display_box(0xFF, x, y, width, width);
     display_buffer(smiley_buf, x, y, SMILEY_W, SMILEY_H);
+    display_buffer(hello_world_buf, x + SMILEY_W + 0x10, y, HELLO_BUF_H, HELLO_BUF_W);
+    display_refresh();
 }
 
 void screen_box_left_black(void) {
@@ -78,8 +78,8 @@ void screen_box_left_black(void) {
     uint32_t x = 10;
     uint32_t y = 10;
 
-    // display_box(0x00, x, y, width, width);
-    display_buffer(epd_bitmap_lena_black_white, x, y, LENA_W_H, LENA_W_H);
+    display_box(0x00, x, y, width, width);
+    display_refresh();
 }
 
 void screen_box_right_black(void) {
@@ -89,14 +89,21 @@ void screen_box_right_black(void) {
 
     display_box(0x00, x, y, width, width);
     display_border(0x03, x + width + 0x10, y, width / 2, width / 2);
+    display_refresh();
 }
 
 void screen_black(void) {
     display_color(0x00);
+    display_refresh();
 }
 
 void screen_white(void) {
     display_color(0xFF);
+    display_refresh();
+}
+
+void reboot(void) {
+    esp_restart();
 }
 
 void app_main(void) {
@@ -121,7 +128,8 @@ void app_main(void) {
     display_border(0x03, 0x120, 10, 0x100, 0x20);
     display_border(0x03, 0x150, 10, 0x100, 0x30);
     display_border(0x03, 0x190, 10, 0x100, 0x40);
-    display_border(0x03, 0x240, 10, 0x100, 0x50);
+    display_border(0x03, 0x1E0, 10, 0x100, 0x50);
+    display_refresh();
 
     // This panel is currently driven as 1-bpp; intermediate byte values
     // create visible stripes rather than gray. Map all black-test buttons to
@@ -132,6 +140,7 @@ void app_main(void) {
     X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_D] = screen_box_left_black;
     X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_E] = screen_white;
     X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_F] = screen_black;
+    X3_BUTTONS_DEV.callbacks[X3_DRV_BTN_POWER] = reboot;
 
     // 4. Poll buttons
     while (1) {

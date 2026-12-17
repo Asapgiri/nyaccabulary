@@ -16,6 +16,10 @@ void display_init(uint8_t orientation) {
     handler.color_mode = 0;
 }
 
+void display_refresh(void) {
+    x3_epd_refresh_full();
+}
+
 uint32_t display_get_width(void) {
     if (handler.orientation % 2) {
         return handler.width;
@@ -122,7 +126,6 @@ void display_box(uint8_t color, uint32_t x, uint32_t y, uint32_t width, uint32_t
 
     struct coordinates c = get_relative_coordinates(x, y, width, height);
     x3_epd_write_partial(buf, c.x, c.y, c.w, c.h);
-    x3_epd_refresh_partial();
 
     free(buf);
 }
@@ -198,7 +201,6 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
 
     struct coordinates c = get_relative_coordinates(x, y, width, height);
     x3_epd_write_partial(buf, c.x, c.y, c.w, c.h);
-    x3_epd_refresh_full();
 
     free(buf);
 
@@ -208,5 +210,4 @@ void display_buffer(uint8_t* buf, uint32_t x, uint32_t y, uint32_t width, uint32
     struct coordinates c = get_relative_coordinates(x, y, width, height);
     transform_buffer_to_orientation(buf, width, height);
     x3_epd_write_partial(buf, c.x, c.y, c.w, c.h);
-    x3_epd_refresh_partial();
 }

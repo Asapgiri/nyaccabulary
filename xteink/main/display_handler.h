@@ -27,6 +27,8 @@ struct display_handler {
 
 void display_init(uint8_t orientation);
 
+void display_refresh(void);
+
 void display_color(uint8_t color);
 void display_box(uint8_t color, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
 void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
