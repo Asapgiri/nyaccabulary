@@ -3,8 +3,24 @@
 #include "epd.h"
 #include "esp_log.h"
 
+#define CORRECT_8BIT_ALIGN_HIGH(var) \
+    var = var | (0x7LU); \
+    if (var % 8) var++
+
+#define CORRECT_8BIT_ALIGN_LOW(var) \
+    var = var & ~(0x7LU)
+
 static const char *TAG = "X3_DISPLAY";
 static struct display_handler handler;
+
+static const uint8_t rev_nibble[16] = {
+    0x0, 0x8, 0x4, 0xC, 0x2, 0xA, 0x6, 0xE,
+    0x1, 0x9, 0x5, 0xD, 0x3, 0xB, 0x7, 0xF
+};
+
+static inline uint8_t reverse_bits(uint8_t b) {
+    return (rev_nibble[b & 0x0F] << 4) | rev_nibble[b >> 4];
+}
 
 void display_init(uint8_t orientation) {
     x3_epd_init();
@@ -56,8 +72,8 @@ static struct coordinates get_relative_coordinates(uint32_t x, uint32_t y, uint3
         ret.h = height;
     }
     else if (DISPLAY_ORIENTATION_UPSIDEDOWN == handler.orientation) {
-        ret.x = handler.width - x - width;
-        ret.y = handler.height - y - height;
+        ret.x = handler.width - x - height;
+        ret.y = handler.height - y - width;
         ret.w = height;
         ret.h = width;
     }
@@ -68,16 +84,23 @@ static struct coordinates get_relative_coordinates(uint32_t x, uint32_t y, uint3
         ret.h = height;
     }
 
-    if (ret.x % 8) {
-        ret.x = ret.x & ~(0x7LU);
+    if (handler.orientation & 2) {
+        if (ret.y % 8) {
+            ret.y = ret.y & ~(0x7LU);
+        }
+    }
+    else {
+        if (ret.x % 8) {
+            ret.x = ret.x & ~(0x7LU);
+        }
     }
 
     return ret;
 }
 
 static void transform_buffer_to_orientation(uint8_t* buf, uint32_t width, uint32_t height) {
-    uint32_t len = width * height;
-    uint32_t i, j;
+    uint32_t len = width * height / 8;
+    uint32_t i;
     uint8_t tmp;
 
     uint8_t* helper;
@@ -101,8 +124,8 @@ static void transform_buffer_to_orientation(uint8_t* buf, uint32_t width, uint32
     else if (DISPLAY_ORIENTATION_UPSIDEDOWN == handler.orientation) {
         for (i = 0; i < len / 2; i++) {
             tmp = buf[i];
-            buf[i] = buf[len - i - 1];
-            buf[len - i - 1] = tmp;
+            buf[i] = reverse_bits(buf[len - i - 1]);
+            buf[len - i - 1] = reverse_bits(tmp);
         }
     }
     else if (DISPLAY_ORIENTATION_LANDSCAPE2 == handler.orientation) {
@@ -134,6 +157,8 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
     uint32_t i;
     uint32_t len;
     uint32_t offset;
+    uint32_t phys_w;
+    uint32_t phys_h;
     uint8_t color;
     uint8_t border1;
     uint8_t border2;
@@ -144,9 +169,17 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
     ESP_LOGI(TAG, "original width:  %lu", width);
     ESP_LOGI(TAG, "original height: %lu", height);
 
-    //width = width;
-    height = height | (0x7LU);
-    if (height % 8) height++;
+    if (handler.orientation % 2) {
+        CORRECT_8BIT_ALIGN_HIGH(width);
+        phys_w = height;
+        phys_h = width / 8;
+    }
+    else {
+        CORRECT_8BIT_ALIGN_HIGH(height);
+        phys_w = width;
+        phys_h = height / 8;
+    }
+
     len = width * height / 8;
     buf = malloc(len);
 
@@ -178,10 +211,13 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
 
     memset(buf, color, len);
 
-    offset = height / 8;
-    for (i = 0; i < width; i++) {
+    ESP_LOGI(TAG, "pw: %lu", phys_w);
+    ESP_LOGI(TAG, "ph: %lu", phys_h);
+
+    offset = phys_h;
+    for (i = 0; i < phys_w; i++) {
         buf[i * offset] = border1;
-        buf[(i) * offset + offset - 1] = border2;
+        buf[i * offset + offset - 1] = border2;
     }
 
     // set left and right borders
@@ -194,7 +230,8 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
         border2 = 0x00;
     }
 
-    for (i = 0; i < (height / 8) * border_width; i++) {
+
+    for (i = 0; i < phys_h * border_width; i++) {
         buf[i] = border1;
         buf[len - i - 1] = border2;
     }
@@ -207,7 +244,14 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
 }
 
 void display_buffer(uint8_t* buf, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+    uint32_t len = width * height / 8;
+    uint8_t* send_buf = malloc(len);
+
+    memcpy(send_buf, buf, len);
+
     struct coordinates c = get_relative_coordinates(x, y, width, height);
-    transform_buffer_to_orientation(buf, width, height);
-    x3_epd_write_partial(buf, c.x, c.y, c.w, c.h);
+    transform_buffer_to_orientation(send_buf, width, height);
+    x3_epd_write_partial(send_buf, c.x, c.y, c.w, c.h);
+
+    free(send_buf);
 }
