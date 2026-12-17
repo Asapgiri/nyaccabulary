@@ -108,7 +108,7 @@ void reboot(void) {
 
 void app_main(void) {
     init_board();
-    display_init(DISPLAY_ORIENTATION_LANDSCAPE);
+    display_init(DISPLAY_ORIENTATION_DEFAULT);
 
     uint32_t fb_size = display_get_max_buffer_size(); // 52,272 bytes
     uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
@@ -122,6 +122,10 @@ void app_main(void) {
     } else {
         ESP_LOGE(TAG, "Failed to allocate framebuffer!");
     }
+
+    display_text("こんにちは!", 0x20, 0x20, 32);
+    display_text("cyka blyet!", 0x50, 0x20, 32);
+    display_text("ABCDEFGH...", 0x90, 0x20, 32);
 
     display_border(0x03, 0x100, 10, 0x100, 0x10);
     display_border(0x03, 0x120, 10, 0x100, 0x20);

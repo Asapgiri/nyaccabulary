@@ -6,6 +6,7 @@ idf_component_register(
         "main.c"
         "display_handler.c"
         "image.c"
+        "fonts.c"
         "../platform/${PLATFORM}/buttons.c"
         "../platform/${PLATFORM}/sd.c"
         "../platform/${PLATFORM}/epd.c"

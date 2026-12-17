@@ -3,6 +3,9 @@
 #include "epd.h"
 #include "esp_log.h"
 
+#include "fonts-nsjpr.h"
+#include "fonts.h"
+
 #define CORRECT_8BIT_ALIGN_HIGH(var) \
     var = var | (0x7LU); \
     if (var % 8) var++
@@ -281,8 +284,87 @@ void display_buffer(uint8_t* buf, uint32_t x, uint32_t y, uint32_t width, uint32
     memcpy(send_buf, buf, len);
 
     struct coordinates c = get_relative_coordinates(x, y, width, height);
+    // FIXME: Transform fails with buffers needing stripes..
+    // driver should add the stripe to fill the screen
     transform_buffer_to_orientation(send_buf, width, height);
     x3_epd_write_partial(send_buf, c.x, c.y, c.w, c.h);
 
     free(send_buf);
+}
+
+// void display_buffer(uint8_t* buf, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+//     const uint32_t src_stride = (width + 7U) / 8U;
+//     const uint32_t src_len = src_stride * height;
+//     uint8_t* send_buf;
+//     uint32_t out_width = width;
+//
+//     if (DISPLAY_ORIENTATION_LANDSCAPE == handler.orientation) {
+//         out_width = height;
+//         const uint32_t dst_stride = (out_width + 7U) / 8U;
+//         send_buf = malloc(dst_stride * width);
+//         if (!send_buf) return;
+//         rotate_bitmap_90_cw(buf, send_buf, width, height);
+//     } else {
+//         send_buf = malloc(src_len);
+//         if (!send_buf) return;
+//         memcpy(send_buf, buf, src_len);
+//         transform_buffer_to_orientation(send_buf, width, height);
+//     }
+//
+//     struct coordinates c = get_relative_coordinates(x, y, width, height);
+//     x3_epd_write_partial(send_buf, c.x, c.y, c.w, c.h);
+//     free(send_buf);
+// }
+
+void display_text(const char* msg, uint32_t x, uint32_t y, uint32_t px_size) {
+
+    uint32_t width = utf8_length(msg) * px_size;
+    uint32_t height = px_size;
+    uint32_t i;
+    uint32_t j;
+    uint32_t offset = 0;
+    uint32_t char_buf_size = px_size * (px_size / 8);
+    uint8_t* buf = malloc(width * (px_size / 8)); // FIXME: assume px_size will be devideable by 8
+    uint8_t* bitmap;
+    FontGlyph* bitmap_gliphs;
+    uint32_t bmap_len;
+    uint32_t crosspoint;
+    uint8_t *glyph;
+
+    // if (8 == px_size) {
+    //     bitmap = font8x8_ascii;
+    //     bmap_len = 0x80;
+    // }
+    // else if (16 == px_size) {
+    //     bitmap = font16x16;
+    //     bmap_len = 0x80;
+    // }
+    // else
+    if (32 == px_size) {
+        bitmap = font_bitmap_bitmap;
+        bitmap_gliphs = font_bitmap_glyphs;
+        bmap_len = FONT_BITMAP_GLYPH_COUNT;
+    }
+
+    while (*msg) {
+        crosspoint = utf8_next(&msg);
+        glyph = font_get_glyph(crosspoint, bitmap_gliphs, bitmap, bmap_len);
+        if (!glyph) {
+            // FIXME: Can be made faster...
+            glyph = font_get_glyph(0x003F /* '?' */, bitmap_gliphs, bitmap, bmap_len);
+        }
+
+        memcpy(buf + offset, glyph, FONT_BITMAP_BYTES_PER_GLYPH);
+        if (0 == handler.color_mode) {
+            for (i = 0; i < FONT_BITMAP_BYTES_PER_GLYPH; i++) {
+                buf[offset + i] = ~buf[offset + i];
+            }
+        }
+
+        offset += FONT_BITMAP_BYTES_PER_GLYPH;
+    }
+
+    display_buffer(buf, x, y, width, height);
+
+    free(buf);
 }

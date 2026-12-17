@@ -40,5 +40,7 @@ uint32_t display_get_width(void);
 uint32_t display_get_height(void);
 uint32_t display_get_max_buffer_size(void);
 
+void display_text(const char* msg, uint32_t x, uint32_t y, uint32_t px_size);
+
 
 #endif
