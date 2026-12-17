@@ -218,9 +218,9 @@ void x3_epd_write_partial(const uint8_t *fb, uint32_t x, uint32_t y, uint32_t wi
 
     // Set window coordinates
     x_start = x & 0xFFF8;
-    x_end = (x + height - 1) | 0x07;
+    x_end = (x + width - 1) | 0x07;
     y_start = y;
-    y_end = y + width - 1;
+    y_end = y + height - 1;
 
     partial_coordinates[0] = UINT16_GET_HI_8_BITS(x_start);
     partial_coordinates[1] = UINT16_GET_LO_8_BITS(x_start);

@@ -79,7 +79,6 @@ void screen_box_left_black(void) {
     uint32_t y = 10;
 
     display_box(0x00, x, y, width, width);
-    display_box(0x81, x + width + 0x10, y, width / 4, width / 2);
     // display_buffer(epd_bitmap_lena_black_white, x, y, LENA_W_H, LENA_W_H);
 }
 
@@ -89,6 +88,7 @@ void screen_box_right_black(void) {
     uint32_t y = (display_get_width() / 2) + 5;
 
     display_box(0x00, x, y, width, width);
+    display_border(0x03, x + width + 0x10, y, width, width);
 }
 
 void screen_black(void) {

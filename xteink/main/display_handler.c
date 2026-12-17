@@ -1,7 +1,9 @@
 #include "pins.h"
 #include "display_handler.h"
 #include "epd.h"
+#include "esp_log.h"
 
+static const char *TAG = "X3_DISPLAY";
 static struct display_handler handler;
 
 void display_init(uint8_t orientation) {
@@ -119,6 +121,73 @@ void display_box(uint8_t color, uint32_t x, uint32_t y, uint32_t width, uint32_t
     x3_epd_refresh_partial();
 
     free(buf);
+}
+
+void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+    uint32_t i;
+    uint32_t len;
+    uint32_t offset;
+    uint8_t color;
+    uint8_t border1;
+    uint8_t border2;
+    uint8_t* buf;
+
+    width = width & ~(0x3LU);
+    height = height & ~(0x3LU);
+    len = width * height / 8;
+    buf = malloc(len);
+
+    if (border_width > 8) {
+        ESP_LOGW(TAG, "Driver cannot handle border larger then 8px (%lupx > 8px), defaulting to 8px", border_width);
+        border_width = 8;
+    }
+
+    // set up and down borders
+    border1 = 0x00;
+    border2 = 0x00;
+    for (i = 0; i < border_width; i++) {
+        border1 = border1 | (1 << (7 - i));
+        border2 = border2 | (1 << i);
+    }
+
+    if (handler.color_mode) {
+        color = 0x00;
+    }
+    else {
+        color = 0xFF;
+        border1 = ~border1;
+        border2 = ~border2;
+    }
+
+    memset(buf, color, len);
+
+    offset = height / 8 + 1;
+    for (i = 0; i < width; i++) {
+        buf[i * offset] = border1;
+        buf[(i) * offset + offset - 1] = border2;
+    }
+
+    // set left and right borders
+    if (handler.color_mode) {
+        border1 = 0xFF;
+        border2 = 0xFF;
+    }
+    else {
+        border1 = 0x00;
+        border2 = 0x00;
+    }
+
+    for (i = 0; i < (height / 8 + 1) * border_width; i++) {
+        buf[i] = border1;
+        buf[len - i - 1] = border2;
+    }
+
+    struct coordinates c = get_relative_coordinates(x, y, width, height);
+    x3_epd_write_partial(buf, c.x, c.y, c.w, c.h);
+    x3_epd_refresh_partial();
+
+    free(buf);
+
 }
 
 void display_buffer(uint8_t* buf, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
