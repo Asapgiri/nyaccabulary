@@ -20,6 +20,8 @@ struct display_handler {
     uint32_t height;
 
     uint32_t buffer_size;
+    uint32_t full_refresh_count;
+    uint32_t refresh_counter;
 
     uint8_t orientation;
     uint8_t color_mode; // black on white or white on black

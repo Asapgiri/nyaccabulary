@@ -22,6 +22,32 @@ static inline uint8_t reverse_bits(uint8_t b) {
     return (rev_nibble[b & 0x0F] << 4) | rev_nibble[b >> 4];
 }
 
+// Rotates a row-major, 1-bit MSB-first bitmap clockwise. Rows are padded to
+// whole bytes; the destination stride is ceil(src_h / 8).
+void rotate_bitmap_90_cw(const uint8_t *src, uint8_t *dst, uint32_t src_w, uint32_t src_h) {
+    if (!src || !dst || !src_w || !src_h) return;
+
+    const uint32_t src_stride = (src_w + 7U) / 8U;
+    const uint32_t dst_stride = (src_h + 7U) / 8U;
+    const uint8_t padding_value = handler.color_mode ? 0x00 : 0xFF;
+    memset(dst, padding_value, dst_stride * src_w);
+
+    for (uint32_t sy = 0; sy < src_h; sy++) {
+        for (uint32_t sx = 0; sx < src_w; sx++) {
+            // (sx, sy) -> (src_h - 1 - sy, sx)
+            const uint32_t dx = src_h - 1U - sy;
+            uint8_t *dst_byte = &dst[sx * dst_stride + dx / 8U];
+            const uint8_t dst_mask = (uint8_t)(0x80U >> (dx & 7U));
+            const uint8_t src_mask = (uint8_t)(0x80U >> (sx & 7U));
+            if (src[sy * src_stride + sx / 8U] & src_mask) {
+                *dst_byte |= dst_mask;
+            } else {
+                *dst_byte &= (uint8_t)~dst_mask;
+            }
+        }
+    }
+}
+
 void display_init(uint8_t orientation) {
     x3_epd_init();
 
@@ -30,10 +56,19 @@ void display_init(uint8_t orientation) {
     handler.buffer_size = (X3_EPD_WIDTH * X3_EPD_HEIGHT) / 8; // 52,272 bytes
     handler.orientation = orientation;
     handler.color_mode = 0;
+    handler.full_refresh_count = 5;
+    handler.refresh_counter = 0;
 }
 
 void display_refresh(void) {
-    x3_epd_refresh_full();
+    handler.refresh_counter++;
+    if (handler.refresh_counter >= handler.full_refresh_count) {
+        x3_epd_refresh_partial();
+        handler.refresh_counter = 0;
+    }
+    else {
+        x3_epd_refresh_full();
+    }
 }
 
 uint32_t display_get_width(void) {
@@ -112,11 +147,7 @@ static void transform_buffer_to_orientation(uint8_t* buf, uint32_t width, uint32
     if (DISPLAY_ORIENTATION_LANDSCAPE == handler.orientation) {
         helper = malloc(len);
 
-        for (i = 0; i < width; i++) {
-            for (j = 0; j < height; j++) {
-                helper[i * width + j] = buf[(width - 1) * (j + 1) - i];
-            }
-        }
+        rotate_bitmap_90_cw(buf, helper, width, height);
 
         memcpy(buf, helper, len);
         free(helper);

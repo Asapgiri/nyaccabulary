@@ -108,8 +108,7 @@ void reboot(void) {
 
 void app_main(void) {
     init_board();
-    // FIXME: display orientation should be settable
-    display_init(DISPLAY_ORIENTATION_DEFAULT);
+    display_init(DISPLAY_ORIENTATION_LANDSCAPE);
 
     uint32_t fb_size = display_get_max_buffer_size(); // 52,272 bytes
     uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
