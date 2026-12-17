@@ -78,8 +78,8 @@ void screen_box_left_black(void) {
     uint32_t x = 10;
     uint32_t y = 10;
 
-    display_box(0x00, x, y, width, width);
-    // display_buffer(epd_bitmap_lena_black_white, x, y, LENA_W_H, LENA_W_H);
+    // display_box(0x00, x, y, width, width);
+    display_buffer(epd_bitmap_lena_black_white, x, y, LENA_W_H, LENA_W_H);
 }
 
 void screen_box_right_black(void) {
@@ -88,7 +88,7 @@ void screen_box_right_black(void) {
     uint32_t y = (display_get_width() / 2) + 5;
 
     display_box(0x00, x, y, width, width);
-    display_border(0x03, x + width + 0x10, y, width, width);
+    display_border(0x03, x + width + 0x10, y, width / 2, width / 2);
 }
 
 void screen_black(void) {
@@ -104,11 +104,11 @@ void app_main(void) {
     // FIXME: display orientation should be settable
     display_init(DISPLAY_ORIENTATION_DEFAULT);
 
-    uint32_t fb_size = display_get_max_buffer_size() / 8; // 52,272 bytes
+    uint32_t fb_size = display_get_max_buffer_size(); // 52,272 bytes
     uint8_t *fb = heap_caps_malloc(fb_size, MALLOC_CAP_DMA);
     if (fb) {
         for (uint32_t i = 0; i < fb_size; i++) {
-            fb[i] = 0;
+            fb[i] = 0xFF;
         }
         x3_epd_write_image(fb);
         heap_caps_free(fb);
@@ -116,6 +116,12 @@ void app_main(void) {
     } else {
         ESP_LOGE(TAG, "Failed to allocate framebuffer!");
     }
+
+    display_border(0x03, 0x100, 10, 0x100, 0x10);
+    display_border(0x03, 0x120, 10, 0x100, 0x20);
+    display_border(0x03, 0x150, 10, 0x100, 0x30);
+    display_border(0x03, 0x190, 10, 0x100, 0x40);
+    display_border(0x03, 0x240, 10, 0x100, 0x50);
 
     // This panel is currently driven as 1-bpp; intermediate byte values
     // create visible stripes rather than gray. Map all black-test buttons to

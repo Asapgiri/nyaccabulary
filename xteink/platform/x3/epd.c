@@ -239,8 +239,8 @@ void x3_epd_write_partial(const uint8_t *fb, uint32_t x, uint32_t y, uint32_t wi
     epd_send_cmd(0x13);
     for (offset = 0; offset < size; offset += SEND_BUFFER_SIZE) {
         // Set the buffer size, if the end is smaller
-        if ((TOTAL_BYTES - offset) < SEND_BUFFER_SIZE) {
-            chunk_size = TOTAL_BYTES - offset;
+        if ((size - offset) < SEND_BUFFER_SIZE) {
+            chunk_size = size - offset;
         }
         epd_send_data(fb + offset, chunk_size);
     }

@@ -64,6 +64,10 @@ static struct coordinates get_relative_coordinates(uint32_t x, uint32_t y, uint3
         ret.h = height;
     }
 
+    if (ret.x % 8) {
+        ret.x = ret.x & ~(0x7LU);
+    }
+
     return ret;
 }
 
@@ -132,10 +136,20 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
     uint8_t border2;
     uint8_t* buf;
 
-    width = width & ~(0x3LU);
-    height = height & ~(0x3LU);
+    ESP_LOGI(TAG, "x: %lu", x);
+    ESP_LOGI(TAG, "y: %lu", y);
+    ESP_LOGI(TAG, "original width:  %lu", width);
+    ESP_LOGI(TAG, "original height: %lu", height);
+
+    //width = width;
+    height = height | (0x7LU);
+    if (height % 8) height++;
     len = width * height / 8;
     buf = malloc(len);
+
+    ESP_LOGI(TAG, "w: %lu", width);
+    ESP_LOGI(TAG, "h: %lu", height);
+    ESP_LOGI(TAG, "l: %lu", len);
 
     if (border_width > 8) {
         ESP_LOGW(TAG, "Driver cannot handle border larger then 8px (%lupx > 8px), defaulting to 8px", border_width);
@@ -161,7 +175,7 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
 
     memset(buf, color, len);
 
-    offset = height / 8 + 1;
+    offset = height / 8;
     for (i = 0; i < width; i++) {
         buf[i * offset] = border1;
         buf[(i) * offset + offset - 1] = border2;
@@ -177,14 +191,14 @@ void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t widt
         border2 = 0x00;
     }
 
-    for (i = 0; i < (height / 8 + 1) * border_width; i++) {
+    for (i = 0; i < (height / 8) * border_width; i++) {
         buf[i] = border1;
         buf[len - i - 1] = border2;
     }
 
     struct coordinates c = get_relative_coordinates(x, y, width, height);
     x3_epd_write_partial(buf, c.x, c.y, c.w, c.h);
-    x3_epd_refresh_partial();
+    x3_epd_refresh_full();
 
     free(buf);
 
