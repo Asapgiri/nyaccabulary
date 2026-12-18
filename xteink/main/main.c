@@ -59,7 +59,7 @@ void screen_box_left_white(void) {
     uint32_t y = 10;
 
     display_box(0xFF, x, y, width, width);
-    display_refresh();
+    display_refresh(false);
 }
 
 void screen_box_right_white(void) {
@@ -70,7 +70,7 @@ void screen_box_right_white(void) {
     display_box(0xFF, x, y, width, width);
     display_buffer(smiley_buf, x, y, SMILEY_W, SMILEY_H);
     display_buffer(hello_world_buf, x + SMILEY_W + 0x10, y, HELLO_BUF_H, HELLO_BUF_W);
-    display_refresh();
+    display_refresh(false);
 }
 
 void screen_box_left_black(void) {
@@ -79,7 +79,7 @@ void screen_box_left_black(void) {
     uint32_t y = 10;
 
     display_box(0x00, x, y, width, width);
-    display_refresh();
+    display_refresh(false);
 }
 
 void screen_box_right_black(void) {
@@ -89,17 +89,17 @@ void screen_box_right_black(void) {
 
     display_box(0x00, x, y, width, width);
     display_border(0x03, x + width + 0x10, y, width / 2, width / 2);
-    display_refresh();
+    display_refresh(false);
 }
 
 void screen_black(void) {
     display_color(0x00);
-    display_refresh();
+    display_refresh(false);
 }
 
 void screen_white(void) {
     display_color(0xFF);
-    display_refresh();
+    display_refresh(false);
 }
 
 void reboot(void) {
@@ -132,7 +132,7 @@ void app_main(void) {
     display_border(0x03, 0x150, 10, 0x100, 0x30);
     display_border(0x03, 0x190, 10, 0x100, 0x40);
     display_border(0x03, 0x1E0, 10, 0x100, 0x50);
-    display_refresh();
+    display_refresh(true);
 
     // This panel is currently driven as 1-bpp; intermediate byte values
     // create visible stripes rather than gray. Map all black-test buttons to

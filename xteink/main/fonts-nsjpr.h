@@ -14,8 +14,8 @@ extern "C" {
 #define FONT_PACK_HEADER_SIZE 24u
 #define FONT_PACK_MAP_ENTRY_SIZE 28u
 #define FONT_PACK_GLYPH_ENTRY_SIZE 12u
-
-#define FONT_PACK_BINARY_LEN 4807588
+#define FONT_BINARY_SIZE 3705471u
+#define FONT_BINARY_SIZE_HEX 0x388A7Fu
 
 /* Binary fields are little-endian. Offsets are absolute from font.bin start.
  * ESP32-C3 is little-endian. Packed layouts match the generated binary.

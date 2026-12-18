@@ -13,6 +13,7 @@ const FontMapEntry *font_map = NULL;
 // FIXME: Add FATAL errors to initiations with logging on UART or screen if that exists.
 void font_init(void) {
     const esp_partition_t *partition;
+    uint32_t total_mapping_size;
 
     partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "font");
 
@@ -21,18 +22,30 @@ void font_init(void) {
         return;
     }
 
-    esp_err_t err = esp_partition_mmap(partition, 0, FONT_PACK_BINARY_LEN, ESP_PARTITION_MMAP_DATA,
+    esp_err_t err = esp_partition_mmap(partition, 0, FONT_PACK_HEADER_SIZE, ESP_PARTITION_MMAP_DATA,
                                        (const void **)&font_data, &font_handle);
+    if (err != ESP_OK) {
+        ESP_LOGE("FONT", "Mapping header failed");
+        font_header = NULL;
+        font_map = NULL;
+        return;
+    }
 
+    font_header = (const FontPackHeader *)(font_data);
+    total_mapping_size = font_header->total_size;
+
+    esp_partition_munmap(font_handle);
+    err = esp_partition_mmap(partition, 0, total_mapping_size, ESP_PARTITION_MMAP_DATA,
+                                       (const void **)&font_data, &font_handle);
     if (err != ESP_OK) {
         ESP_LOGE("FONT", "Mapping failed");
         font_header = NULL;
         font_map = NULL;
+        return;
     }
-    else {
-        font_header = (const FontPackHeader *)(font_data);
-        font_map = (const FontMapEntry *)(font_data + font_header->font_map_offset);
-    }
+
+    font_header = (const FontPackHeader *)(font_data);
+    font_map = (const FontMapEntry *)(font_data + font_header->font_map_offset);
 }
 
 const FontMapEntry* font_get(const char* name, uint32_t px) {

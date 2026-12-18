@@ -63,9 +63,9 @@ void display_init(uint8_t orientation) {
     handler.refresh_counter = 0;
 }
 
-void display_refresh(void) {
+void display_refresh(uint8_t full) {
     handler.refresh_counter++;
-    if (handler.refresh_counter >= handler.full_refresh_count) {
+    if (full || handler.refresh_counter >= handler.full_refresh_count) {
         x3_epd_refresh_partial();
         handler.refresh_counter = 0;
     }
@@ -166,6 +166,84 @@ static void transform_buffer_to_orientation(uint8_t* buf, uint32_t width, uint32
     }
 }
 
+void display_border_on_buf(uint8_t* buf, uint32_t buf_len, uint32_t border_width, uint32_t width, uint32_t height, uint32_t margin, uint32_t flags) {
+    uint32_t i;
+    uint32_t len;
+    uint32_t offset;
+    uint8_t border1;
+    uint8_t border2;
+    uint8_t flipper1 = 0x00;
+    uint8_t flipper2 = 0x00;
+
+    offset = height / 8;
+    len = width * height / 8;
+    if (buf_len < len) {
+        ESP_LOGE(TAG, "Provided buffer for border was smaller than needed!");
+        ESP_LOGE(TAG, "buf_len: %lu, needed len: %lu", buf_len, len);
+        return;
+    }
+
+    if (margin > 7) {
+        ESP_LOGW(TAG, "Driver cannot handle margin larger then 7px (%lupx > 7px), defaulting to 7px", margin);
+        margin = 7;
+    }
+
+    if (border_width > (8 - margin)) {
+        ESP_LOGW(TAG, "Driver cannot handle border larger then 8px with margin (%lupx > 8px), defaulting to 8px", border_width);
+        border_width = 8 - margin;
+    }
+
+    // set up and down borders
+    if (flags & DISPLAY_BORDER_Y) {
+        border1 = 0x00;
+        border2 = 0x00;
+        for (i = margin; i < (margin + border_width); i++) {
+            border1 = border1 | (1 << (7 - i));
+            border2 = border2 | (1 << i);
+        }
+
+        if (!handler.color_mode) {
+            border1 = ~border1;
+            border2 = ~border2;
+        }
+
+        for (i = margin; i < (width - margin); i++) {
+            if (flags & DISPLAY_BORDER_TOP) {
+                buf[i * offset] = border1;
+            }
+            if (flags & DISPLAY_BORDER_BOTTOM) {
+                buf[i * offset + offset - 1] = border2;
+            }
+        }
+    }
+
+    // set left and right borders
+    if (flags & DISPLAY_BORDER_X) {
+        if (handler.color_mode) {
+            border1 = 0xFF;
+            border2 = 0xFF;
+            flipper1 = 0x0FF >> margin;
+            flipper1 = 0x0FF << margin;
+        }
+        else {
+            border1 = 0x00;
+            border2 = 0x00;
+            flipper1 = ~(0x0FF >> margin);
+            flipper1 = ~(0x0FF << margin);
+        }
+
+        for (i = 0; i < (height / 8) * border_width; i++) {
+            if (flags & DISPLAY_BORDER_LEFT) {
+                buf[i] = (i % offset) ? border1 : flipper1;
+            }
+            if (flags & DISPLAY_BORDER_RIGHT) {
+                buf[len - i - 1] = (i % offset) ? border2 : flipper2;
+            }
+        }
+    }
+}
+void display_text_to_buf(uint8_t* buf, uint32_t buf_len, uint32_t px_size, uint32_t max_width);
+
 void display_color(uint8_t color) {
     uint8_t* buf = malloc(handler.buffer_size);
 
@@ -188,87 +266,36 @@ void display_box(uint8_t color, uint32_t x, uint32_t y, uint32_t width, uint32_t
 }
 
 void display_border(uint32_t border_width, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
-    uint32_t i;
     uint32_t len;
-    uint32_t offset;
     uint32_t phys_w;
     uint32_t phys_h;
     uint8_t color;
-    uint8_t border1;
-    uint8_t border2;
     uint8_t* buf;
-
-    ESP_LOGI(TAG, "x: %lu", x);
-    ESP_LOGI(TAG, "y: %lu", y);
-    ESP_LOGI(TAG, "original width:  %lu", width);
-    ESP_LOGI(TAG, "original height: %lu", height);
 
     if (handler.orientation % 2) {
         CORRECT_8BIT_ALIGN_HIGH(width);
         phys_w = height;
-        phys_h = width / 8;
+        phys_h = width;
     }
     else {
         CORRECT_8BIT_ALIGN_HIGH(height);
         phys_w = width;
-        phys_h = height / 8;
+        phys_h = height;
     }
 
     len = width * height / 8;
     buf = malloc(len);
-
-    ESP_LOGI(TAG, "w: %lu", width);
-    ESP_LOGI(TAG, "h: %lu", height);
-    ESP_LOGI(TAG, "l: %lu", len);
-
-    if (border_width > 8) {
-        ESP_LOGW(TAG, "Driver cannot handle border larger then 8px (%lupx > 8px), defaulting to 8px", border_width);
-        border_width = 8;
-    }
-
-    // set up and down borders
-    border1 = 0x00;
-    border2 = 0x00;
-    for (i = 0; i < border_width; i++) {
-        border1 = border1 | (1 << (7 - i));
-        border2 = border2 | (1 << i);
-    }
 
     if (handler.color_mode) {
         color = 0x00;
     }
     else {
         color = 0xFF;
-        border1 = ~border1;
-        border2 = ~border2;
     }
 
     memset(buf, color, len);
 
-    ESP_LOGI(TAG, "pw: %lu", phys_w);
-    ESP_LOGI(TAG, "ph: %lu", phys_h);
-
-    offset = phys_h;
-    for (i = 0; i < phys_w; i++) {
-        buf[i * offset] = border1;
-        buf[i * offset + offset - 1] = border2;
-    }
-
-    // set left and right borders
-    if (handler.color_mode) {
-        border1 = 0xFF;
-        border2 = 0xFF;
-    }
-    else {
-        border1 = 0x00;
-        border2 = 0x00;
-    }
-
-
-    for (i = 0; i < phys_h * border_width; i++) {
-        buf[i] = border1;
-        buf[len - i - 1] = border2;
-    }
+    display_border_on_buf(buf, len, border_width, phys_w, phys_h, 0, DISPLAY_BORDER_FULL);
 
     struct coordinates c = get_relative_coordinates(x, y, width, height);
     x3_epd_write_partial(buf, c.x, c.y, c.w, c.h);
@@ -317,7 +344,6 @@ void display_buffer(uint8_t* buf, uint32_t x, uint32_t y, uint32_t width, uint32
 // }
 
 void display_text(const char* msg, uint32_t x, uint32_t y, uint32_t px_size) {
-
     uint32_t width = utf8_length(msg) * px_size;
     uint32_t height = px_size;
     uint32_t i;

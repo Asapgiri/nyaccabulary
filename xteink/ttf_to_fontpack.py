@@ -29,18 +29,85 @@ FILE_HEADER_SIZE = struct.calcsize(FILE_HEADER_FORMAT)
 FONT_MAP_SIZE = struct.calcsize(FONT_MAP_FORMAT)
 
 
-def get_unicode_codepoints(font_path):
+# Unicode groups available to --include / --exclude.
+UNICODE_GROUPS = {
+    "ascii": [(0x0020, 0x007E)],
+    "latin": [(0x00A0, 0x00FF)],
+    "latin-extended": [(0x0100, 0x024F), (0x1E00, 0x1EFF)],
+    "hiragana": [(0x3040, 0x309F)],
+    "katakana": [(0x30A0, 0x30FF), (0x31F0, 0x31FF)],
+    "japanese-punctuation": [(0x3000, 0x303F), (0xFF01, 0xFF0F),
+                             (0xFF1A, 0xFF20), (0xFF3B, 0xFF40),
+                             (0xFF5B, 0xFF65)],
+    "kanji": [(0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF)],
+    "kanji-ext": [(0x20000, 0x2FA1F)],
+    "halfwidth-katakana": [(0xFF66, 0xFF9D)],
+    "symbols": [(0x2000, 0x2BFF), (0x1F300, 0x1FAFF)],
+}
+UNICODE_GROUPS["japanese"] = (
+    UNICODE_GROUPS["hiragana"] + UNICODE_GROUPS["katakana"]
+    + UNICODE_GROUPS["japanese-punctuation"] + UNICODE_GROUPS["kanji"]
+    + UNICODE_GROUPS["halfwidth-katakana"]
+)
+UNICODE_GROUPS["basic-latin"] = UNICODE_GROUPS["ascii"] + UNICODE_GROUPS["latin"]
+
+
+def parse_unicode_range(value):
+    value = value.strip().upper().replace("U+", "")
+    try:
+        if "-" in value:
+            first, last = value.split("-", 1)
+            start, end = int(first, 16), int(last.replace("U+", ""), 16)
+        else:
+            start = end = int(value, 16)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"Invalid Unicode range {value!r}; use U+XXXX-U+YYYY"
+        ) from exc
+    if start < 0 or end > 0x10FFFF or start > end:
+        raise argparse.ArgumentTypeError(f"Invalid Unicode range: {value!r}")
+    return start, end
+
+
+def select_codepoints(cmap, include_groups=None, include_ranges=None,
+                      exclude_groups=None, exclude_ranges=None):
+    include_groups = include_groups or []
+    include_ranges = include_ranges or []
+    exclude_groups = exclude_groups or []
+    exclude_ranges = exclude_ranges or []
+
+    def matches(cp, ranges):
+        return any(lo <= cp <= hi for lo, hi in ranges)
+
+    if include_groups or include_ranges:
+        allowed = list(include_ranges)
+        for group in include_groups:
+            allowed.extend(UNICODE_GROUPS[group])
+        candidates = (cp for cp in cmap if matches(cp, allowed))
+    else:
+        candidates = iter(cmap)
+
+    excluded = list(exclude_ranges)
+    for group in exclude_groups:
+        excluded.extend(UNICODE_GROUPS[group])
+
+    return sorted(cp for cp in candidates
+                  if not matches(cp, excluded)
+                  and cp >= 32
+                  and not 0x7F <= cp <= 0x9F
+                  and not 0xD800 <= cp <= 0xDFFF
+                  and cp <= 0x10FFFF)
+
+
+def get_unicode_codepoints(font_path, include_groups=None, include_ranges=None,
+                           exclude_groups=None, exclude_ranges=None):
     tt = TTFont(font_path, lazy=True)
     try:
         cmap = tt.getBestCmap()
         if not cmap:
             raise RuntimeError(f"No Unicode cmap found in {font_path}")
-        return sorted(
-            cp for cp in cmap
-            if cp >= 32
-            and not 0x7F <= cp <= 0x9F
-            and not 0xD800 <= cp <= 0xDFFF
-            and cp <= 0x10FFFF
+        return select_codepoints(
+            cmap, include_groups, include_ranges, exclude_groups, exclude_ranges
         )
     finally:
         tt.close()
@@ -114,10 +181,15 @@ def parse_font_spec(spec):
 
 
 def make_font_variant(font_id, name, font_path, pixel_size, threshold,
-                      baseline_offset, halfwidth):
+                      baseline_offset, halfwidth, include_groups=None,
+                      include_ranges=None, exclude_groups=None, exclude_ranges=None):
     cell_width = height = pixel_size
     render_font = ImageFont.truetype(str(font_path), max(1, pixel_size - 4) * 4)
-    codepoints = get_unicode_codepoints(font_path)
+    codepoints = get_unicode_codepoints(
+        font_path, include_groups, include_ranges, exclude_groups, exclude_ranges
+    )
+    if not codepoints:
+        raise RuntimeError(f"No characters selected for font {name!r} at {pixel_size}px")
 
     glyph_table = bytearray()
     bitmap_data = bytearray()
@@ -153,7 +225,7 @@ def make_identifier(value):
     return result
 
 
-def write_header(path, prefix, binary_len):
+def write_header(path, prefix, binary_size):
     guard = make_identifier(prefix).upper() + "_H"
     text = f"""#ifndef {guard}
 #define {guard}
@@ -171,8 +243,8 @@ extern "C" {{
 #define FONT_PACK_HEADER_SIZE 24u
 #define FONT_PACK_MAP_ENTRY_SIZE 28u
 #define FONT_PACK_GLYPH_ENTRY_SIZE 12u
-
-#define FONT_PACK_BINARY_LEN {binary_len}
+#define FONT_BINARY_SIZE {binary_size}u
+#define FONT_BINARY_SIZE_HEX 0x{binary_size:X}u
 
 /* Binary fields are little-endian. Offsets are absolute from font.bin start.
  * ESP32-C3 is little-endian. Packed layouts match the generated binary.
@@ -232,7 +304,8 @@ _Static_assert(sizeof(FontGlyphEntry) == FONT_PACK_GLYPH_ENTRY_SIZE,
 
 
 def build_pack(font_specs, sizes, output_bin, output_header,
-               threshold, baseline_offset, prefix):
+               threshold, baseline_offset, prefix, include_groups=None,
+               include_ranges=None, exclude_groups=None, exclude_ranges=None):
     variants = []
     for font_id, (name, path, halfwidth) in enumerate(font_specs):
         if font_id > 0xFFFF:
@@ -241,7 +314,8 @@ def build_pack(font_specs, sizes, output_bin, output_header,
         for size in sizes:
             print(f"  Rendering {size}x{size} ...", flush=True)
             variant = make_font_variant(
-                font_id, name, path, size, threshold, baseline_offset, halfwidth
+                font_id, name, path, size, threshold, baseline_offset, halfwidth,
+                include_groups, include_ranges, exclude_groups, exclude_ranges
             )
             variants.append(variant)
             print(
@@ -297,13 +371,13 @@ def build_pack(font_specs, sizes, output_bin, output_header,
 
     output[string_table_offset:string_table_offset + len(strings)] = strings
     Path(output_bin).write_bytes(output)
-    write_header(output_header, prefix, len(output))
+    write_header(output_header, prefix, total_size)
 
     print("\nGenerated font partition image:")
     print(f"  Binary: {output_bin}")
     print(f"  Header: {output_header}")
     print(f"  Font-size map entries: {len(variants)}")
-    print(f"  Total: {total_size:,} bytes ({total_size / 1024:.1f} KiB)")
+    print(f"  Total: {total_size:,} bytes ({total_size / 1024:.1f} KiB, {total_size / 1024 / 1024:.1f} MiB)")
 
 
 def main():
@@ -316,6 +390,23 @@ def main():
         "--font", action="append", type=parse_font_spec, required=True,
         metavar="[NAME=]FILE[,halfwidth]",
         help="TTF/OTF input; add ,halfwidth to make printable ASCII half-width; repeat for multiple typefaces"
+    )
+    parser.add_argument(
+        "--include", action="append", choices=sorted(UNICODE_GROUPS), default=[],
+        help="Include only these Unicode groups (repeatable; groups are combined). "
+             "If omitted, all characters in the font are included."
+    )
+    parser.add_argument(
+        "--exclude", action="append", choices=sorted(UNICODE_GROUPS), default=[],
+        help="Exclude these Unicode groups (repeatable)."
+    )
+    parser.add_argument(
+        "--include-range", action="append", type=parse_unicode_range, default=[],
+        metavar="U+XXXX-U+YYYY", help="Include a custom Unicode range; repeatable."
+    )
+    parser.add_argument(
+        "--exclude-range", action="append", type=parse_unicode_range, default=[],
+        metavar="U+XXXX-U+YYYY", help="Exclude a custom Unicode range; repeatable."
     )
     parser.add_argument("--min-size", type=int, default=8,
                         help="Smallest square bitmap size (default: 8)")
@@ -348,7 +439,8 @@ def main():
     sizes = list(range(args.min_size, args.max_size + 1, args.step))
     build_pack(
         args.font, sizes, args.output_bin, args.output_header,
-        args.threshold, args.baseline_offset, args.prefix
+        args.threshold, args.baseline_offset, args.prefix,
+        args.include, args.include_range, args.exclude, args.exclude_range
     )
 
 
