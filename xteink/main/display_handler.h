@@ -36,6 +36,11 @@ struct display_handler {
     uint8_t color_mode; // black on white or white on black
 };
 
+struct dimensions {
+    uint32_t height;
+    uint32_t width;
+};
+
 void display_init(uint8_t orientation);
 
 void display_refresh(uint8_t full);
@@ -50,7 +55,7 @@ void display_border_on_buf(
         uint32_t flags);
 
 // returns the height generated
-void display_text_to_buf(uint8_t* buf, uint32_t buf_len, uint32_t px_size, uint32_t max_width);
+struct dimensions display_text_to_buf(uint8_t* buf, uint32_t buf_len, const char* msg, FontMapEntry* font_map, uint32_t max_width);
 
 void display_color(uint8_t color);
 void display_box(uint8_t color, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
