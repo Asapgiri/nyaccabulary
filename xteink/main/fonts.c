@@ -1,8 +1,57 @@
 #include <stdint.h>
 #include <stddef.h>
-
-#include <stdint.h>
+#include "esp_partition.h"
+#include "fonts-nsjpr.h"
 #include "fonts.h"
+#include "esp_log.h"
+
+static esp_partition_mmap_handle_t font_handle;
+const uint8_t *font_data = NULL;
+const FontPackHeader *font_header = NULL;
+const FontMapEntry *font_map = NULL;
+
+// FIXME: Add FATAL errors to initiations with logging on UART or screen if that exists.
+void font_init(void) {
+    const esp_partition_t *partition;
+
+    partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "font");
+
+    if (!partition) {
+        ESP_LOGE("FONT", "Font partition missing");
+        return;
+    }
+
+    esp_err_t err = esp_partition_mmap(partition, 0, FONT_PACK_BINARY_LEN, ESP_PARTITION_MMAP_DATA,
+                                       (const void **)&font_data, &font_handle);
+
+    if (err != ESP_OK) {
+        ESP_LOGE("FONT", "Mapping failed");
+        font_header = NULL;
+        font_map = NULL;
+    }
+    else {
+        font_header = (const FontPackHeader *)(font_data);
+        font_map = (const FontMapEntry *)(font_data + font_header->font_map_offset);
+    }
+}
+
+const FontMapEntry* font_get(const char* name, uint32_t px) {
+    const FontMapEntry* selected = NULL;
+
+    for (int i = 0; i < font_header->font_count; i++) {
+        if (font_map[i].font_id == 0 &&
+                font_map[i].pixel_size == px) {
+            selected = &font_map[i];
+            break;
+        }
+    }
+
+    return selected;
+}
+
+const FontGlyphEntry* font_get_glyphmap(const FontMapEntry* selected) {
+    return (const FontGlyphEntry *)(font_data + selected->glyph_table_offset);
+}
 
 uint32_t utf8_next(const char **str)
 {
@@ -35,29 +84,32 @@ uint32_t utf8_next(const char **str)
     return cp;
 }
 
-const uint8_t *font_get_glyph(uint32_t codepoint, FontGlyph* font_bitmap_glyphs, uint8_t* font_bitmap_bitmap, uint32_t FONT_BITMAP_GLYPH_COUNT)
+const FontGlyphEntry *font_get_glyph(uint32_t codepoint, const FontMapEntry* font_map)
 {
+    FontGlyphEntry* font_glyph_map = font_get_glyphmap(font_map);
     size_t left = 0;
-    size_t right = FONT_BITMAP_GLYPH_COUNT;
+    size_t right = font_map->glyph_count;
 
     while (left < right) {
         size_t mid = left + (right - left) / 2;
 
-        if (font_bitmap_glyphs[mid].codepoint < codepoint) {
+        if (font_glyph_map[mid].codepoint < codepoint) {
             left = mid + 1;
         } else {
             right = mid;
         }
     }
 
-    if (left >= FONT_BITMAP_GLYPH_COUNT ||
-        font_bitmap_glyphs[left].codepoint != codepoint) {
+    if (left >= font_map->glyph_count ||
+        font_glyph_map[left].codepoint != codepoint) {
         return NULL;
     }
 
-    return &font_bitmap_bitmap[
-        font_bitmap_glyphs[left].offset
-    ];
+    return font_glyph_map + left;
+}
+
+const uint8_t *font_get_bitmap(const FontMapEntry* font_map, const FontGlyphEntry* glyph) {
+    return (uint8_t*)(font_data + font_map->bitmap_offset + glyph->bitmap_offset);
 }
 
 uint32_t utf8_length(const char *str)

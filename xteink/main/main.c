@@ -123,7 +123,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "Failed to allocate framebuffer!");
     }
 
-    display_text("こんにちは!", 0x20, 0x20, 32);
+    display_text("死んで方がいい!", 0x20, 0x20, 32);
     display_text("cyka blyet!", 0x50, 0x20, 32);
     display_text("ABCDEFGH...", 0x90, 0x20, 32);
 

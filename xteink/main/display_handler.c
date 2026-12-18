@@ -3,7 +3,6 @@
 #include "epd.h"
 #include "esp_log.h"
 
-#include "fonts-nsjpr.h"
 #include "fonts.h"
 
 #define CORRECT_8BIT_ALIGN_HIGH(var) \
@@ -53,6 +52,7 @@ void rotate_bitmap_90_cw(const uint8_t *src, uint8_t *dst, uint32_t src_w, uint3
 
 void display_init(uint8_t orientation) {
     x3_epd_init();
+    font_init();
 
     handler.width = X3_EPD_WIDTH;
     handler.height = X3_EPD_HEIGHT;
@@ -321,48 +321,43 @@ void display_text(const char* msg, uint32_t x, uint32_t y, uint32_t px_size) {
     uint32_t width = utf8_length(msg) * px_size;
     uint32_t height = px_size;
     uint32_t i;
-    uint32_t j;
     uint32_t offset = 0;
-    uint32_t char_buf_size = px_size * (px_size / 8);
     uint8_t* buf = malloc(width * (px_size / 8)); // FIXME: assume px_size will be devideable by 8
-    uint8_t* bitmap;
-    FontGlyph* bitmap_gliphs;
-    uint32_t bmap_len;
-    uint32_t crosspoint;
-    uint8_t *glyph;
 
-    // if (8 == px_size) {
-    //     bitmap = font8x8_ascii;
-    //     bmap_len = 0x80;
-    // }
-    // else if (16 == px_size) {
-    //     bitmap = font16x16;
-    //     bmap_len = 0x80;
-    // }
-    // else
-    if (32 == px_size) {
-        bitmap = font_bitmap_bitmap;
-        bitmap_gliphs = font_bitmap_glyphs;
-        bmap_len = FONT_BITMAP_GLYPH_COUNT;
-    }
+    FontMapEntry* font_map;
+    uint32_t crosspoint;
+    FontGlyphEntry *glyph;
+    uint8_t* bitmap;
+    uint32_t bytes_per_glyph;
+
+    font_map = font_get("something", px_size);
 
     while (*msg) {
         crosspoint = utf8_next(&msg);
-        glyph = font_get_glyph(crosspoint, bitmap_gliphs, bitmap, bmap_len);
+        glyph = font_get_glyph(crosspoint, font_map);
         if (!glyph) {
             // FIXME: Can be made faster...
-            glyph = font_get_glyph(0x003F /* '?' */, bitmap_gliphs, bitmap, bmap_len);
+            glyph = font_get_glyph(0x003F /* '?' */, font_map);
         }
 
-        memcpy(buf + offset, glyph, FONT_BITMAP_BYTES_PER_GLYPH);
+        bitmap = font_get_bitmap(font_map, glyph);
+        bytes_per_glyph = glyph->width * glyph->height / 8;
+
+        memcpy(buf + offset, bitmap, bytes_per_glyph);
         if (0 == handler.color_mode) {
-            for (i = 0; i < FONT_BITMAP_BYTES_PER_GLYPH; i++) {
+            for (i = 0; i < bytes_per_glyph; i++) {
                 buf[offset + i] = ~buf[offset + i];
             }
         }
 
-        offset += FONT_BITMAP_BYTES_PER_GLYPH;
+        offset += bytes_per_glyph;
     }
+
+    // Because of halfwidth characters, the width will be different.
+    // offset will be the size of the used buffer
+    // divide it by the size of the column taken for a glyp
+    // (px_size / 8)   -->  there is 8 pixel in a column
+    width = offset / (px_size / 8);
 
     display_buffer(buf, x, y, width, height);
 

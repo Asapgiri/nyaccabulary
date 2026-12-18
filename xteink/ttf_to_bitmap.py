@@ -45,41 +45,37 @@ def get_unicode_codepoints(font_path):
     return codepoints
 
 
-def render_char(character, font_path, font_size, width, height, threshold):
-    """Render a character centered and fitted into the requested bitmap size."""
+def render_char(character, font_path, font_size, width, height, threshold,
+                baseline_offset=1):
+    """Render at one consistent font size and shared baseline.
+
+    The baseline is centered using the font's ascent/descent metrics, then
+    shifted down by baseline_offset pixels (default 1) to give descenders
+    such as the tail of lowercase 'y' a little more room.
+    """
     scale = 4
     font = ImageFont.truetype(font_path, font_size * scale)
+    ascent, descent = font.getmetrics()
 
-    bbox = font.getbbox(character)
+    # Center the font's full line box (ascent + descent) in the cell.
+    baseline = ((height * scale - (ascent + descent)) // 2
+                + ascent + baseline_offset * scale)
+
+    # Use the baseline-relative bounding box to center horizontally.
+    bbox = font.getbbox(character, anchor="ls")
     if not bbox:
         return Image.new("1", (width, height), 0)
 
     left, top, right, bottom = bbox
-    glyph_w = max(1, right - left)
-    glyph_h = max(1, bottom - top)
-
-    glyph = Image.new("L", (glyph_w, glyph_h), 0)
-    ImageDraw.Draw(glyph).text(
-        (-left, -top), character, font=font, fill=255
-    )
-
-    # Preserve aspect ratio and leave a small margin where possible.
-    margin = min(1, max(0, (min(width, height) - 1) // 8))
-    max_w = max(1, (width - 2 * margin) * scale)
-    max_h = max(1, (height - 2 * margin) * scale)
-    factor = min(max_w / glyph_w, max_h / glyph_h)
-
-    new_w = max(1, round(glyph_w * factor))
-    new_h = max(1, round(glyph_h * factor))
-    if (new_w, new_h) != glyph.size:
-        glyph = glyph.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    glyph_width = max(0, right - left)
+    x = (width * scale - glyph_width) // 2 - left
 
     canvas = Image.new("L", (width * scale, height * scale), 0)
-    canvas.paste(
-        glyph,
-        ((canvas.width - new_w) // 2, (canvas.height - new_h) // 2)
+    ImageDraw.Draw(canvas).text(
+        (x, baseline), character, font=font, fill=255, anchor="ls"
     )
 
+    # Downsample antialiasing, then threshold to monochrome.
     small = canvas.resize((width, height), Image.Resampling.LANCZOS)
     return small.point(
         lambda value: 255 if value >= threshold else 0
@@ -119,7 +115,7 @@ def make_identifier(value):
 
 
 def convert(font_path, output_path, width, height, font_size,
-            threshold, prefix):
+            threshold, prefix, baseline_offset=1):
     font_path = str(Path(font_path).resolve())
     codepoints = get_unicode_codepoints(font_path)
 
@@ -130,7 +126,7 @@ def convert(font_path, output_path, width, height, font_size,
     for codepoint in codepoints:
         image = render_char(
             chr(codepoint), font_path, font_size,
-            width, height, threshold
+            width, height, threshold, baseline_offset
         )
         glyph_bytes = pack_column_major(image, width, height)
         entries.append((codepoint, len(bitmap)))
@@ -141,7 +137,8 @@ def convert(font_path, output_path, width, height, font_size,
 
     with output_path.open("w", encoding="utf-8") as f:
         f.write("#pragma once\n")
-        f.write("#include <stdint.h>\n\n")
+        f.write("#include <stdint.h>\n")
+        f.write("#include \"fonts.h\"\n\n")
         f.write("/* Generated Unicode bitmap font.\n")
         f.write(f" * Dimensions: {width}x{height}\n")
         f.write(" * Monochrome, column-major, MSB-first.\n")
@@ -152,10 +149,10 @@ def convert(font_path, output_path, width, height, font_size,
         f.write(" * top to bottom. Bit 7 is the top pixel of each group.\n")
         f.write(" */\n\n")
 
-        f.write("typedef struct {\n")
-        f.write("    uint32_t codepoint;\n")
-        f.write("    uint32_t offset;\n")
-        f.write("} FontGlyph;\n\n")
+        # f.write("typedef struct {\n")
+        # f.write("    uint32_t codepoint;\n")
+        # f.write("    uint32_t offset;\n")
+        # f.write("} FontGlyph;\n\n")
 
         f.write(f"static const uint8_t {prefix}_bitmap[] = {{\n")
         for i in range(0, len(bitmap), 16):
@@ -195,7 +192,9 @@ def main():
     parser.add_argument("--height", type=int, default=16,
                         help="Bitmap height; must be divisible by 8 (default: 16)")
     parser.add_argument("--size", type=int, default=None,
-                        help="TTF render size; defaults to bitmap height")
+                        help="TTF render size; defaults to bitmap height minus 4 pixels")
+    parser.add_argument("--baseline-offset", type=int, default=1,
+                        help="Shift all glyphs down by this many pixels (default: 1)")
     parser.add_argument("--threshold", type=int, default=96,
                         help="Monochrome threshold from 0 to 255 (default: 96)")
     parser.add_argument("--prefix", default="font_bitmap",
@@ -209,14 +208,14 @@ def main():
     if not 0 <= args.threshold <= 255:
         parser.error("--threshold must be between 0 and 255")
 
-    font_size = args.size if args.size is not None else args.height
+    font_size = args.size if args.size is not None else max(1, args.height - 4)
     if font_size <= 0:
         parser.error("--size must be positive")
 
     convert(
         args.font, args.output,
         args.width, args.height, font_size,
-        args.threshold, args.prefix
+        args.threshold, args.prefix, args.baseline_offset
     )
 
 
